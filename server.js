@@ -4,6 +4,7 @@ const express = require('express');
 const cors = require('cors');
 const { Server } = require('socket.io');
 const marketRoutes = require('./routes/marketRoutes');
+const farmerRoutes = require('./routes/farmerRoutes');
 require('dotenv').config();
 
 const connectDB = require('./config/db');
@@ -42,6 +43,7 @@ app.get('/api/v1/health', async (req, res, next) => {
 });
 
 app.use('/api/v1/market', marketRoutes);
+app.use('/api/v1/farmers', farmerRoutes);
 
 app.use(errorHandler);
 
