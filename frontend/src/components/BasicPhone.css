@@ -1,0 +1,131 @@
+
+.basic-phone-page {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 35px 15px;
+  background: #f1f5f0;
+  border-radius: 16px;
+}
+
+.nokia-phone {
+  width: 290px;
+  padding: 22px 20px 25px;
+  border: 5px solid #30343b;
+  border-radius: 38px;
+  background: linear-gradient(145deg, #d9dde0, #8e969e);
+  box-shadow: 0 12px 25px rgba(0, 0, 0, 0.25);
+}
+
+.phone-brand {
+  text-align: center;
+  font-size: 21px;
+  font-weight: 900;
+  letter-spacing: 4px;
+  color: #252a30;
+  margin-bottom: 18px;
+}
+
+.phone-screen {
+  min-height: 245px;
+  padding: 12px;
+  border: 7px solid #343b3b;
+  border-radius: 9px;
+  background: #c6d6ad;
+  color: #172517;
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.25);
+}
+
+.phone-screen h3 {
+  text-align: center;
+  font-size: 17px;
+  margin: 12px 0;
+}
+
+.phone-screen p {
+  margin: 9px 0;
+  font-weight: 600;
+}
+
+.screen-status {
+  font-size: 10px;
+  border-bottom: 1px solid #63745b;
+  padding-bottom: 6px;
+}
+
+.dial-display {
+  min-height: 25px;
+  margin-top: 12px;
+  padding: 5px;
+  border: 1px solid #66785c;
+  background: #dce8c9;
+  font-size: 18px;
+  font-weight: bold;
+  letter-spacing: 2px;
+}
+
+.screen-hint {
+  text-align: center;
+  font-size: 10px;
+  margin-top: 15px !important;
+}
+
+.phone-controls {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 18px 0;
+}
+
+.phone-controls button,
+.clear-key {
+  border: none;
+  border-radius: 15px;
+  padding: 9px 15px;
+  background: #343b42;
+  color: white;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.phone-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding: 0 8px;
+}
+
+.phone-keypad button {
+  height: 45px;
+  border: 1px solid #555c63;
+  border-radius: 12px;
+  background: linear-gradient(#f8f9fa, #aeb5bc);
+  color: #222831;
+  cursor: pointer;
+  box-shadow: 0 3px 2px rgba(0, 0, 0, 0.2);
+}
+
+.phone-keypad button:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.phone-keypad strong {
+  display: block;
+  font-size: 17px;
+}
+
+.phone-keypad small {
+  display: block;
+  font-size: 8px;
+  letter-spacing: 1px;
+}
+
+.clear-key {
+  display: block;
+  margin: 15px auto 0;
+  min-width: 90px;
+}
