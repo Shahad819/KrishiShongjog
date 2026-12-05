@@ -9,6 +9,7 @@ export default function Navbar({ health }) {
 
       <div className="nav-links">
         <NavLink to="/market" className="nav-link">Marketplace</NavLink>
+        <NavLink to="/farmer" className="nav-link">Farmer Portal</NavLink>
         <NavLink to="/pickup-map" className="nav-link">Pickup Hubs</NavLink>
         <NavLink to="/auctions" className="nav-link">Double Auction</NavLink>
         <NavLink to="/financial" className="nav-link">Escrow &amp; Ledger</NavLink>
