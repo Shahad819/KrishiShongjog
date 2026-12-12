@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import axios from 'axios';
 import './BasicPhone.css';
 
+
 const API_BASE = '/api/v1';
 
 const EMPTY_FARMER = {
@@ -141,6 +142,10 @@ export default function BasicPhone() {
   const [voiceAnswer, setVoiceAnswer] = useState('');
 
   const [currentFarmer, setCurrentFarmer] = useState(null);
+  const [authToken, setAuthToken] = useState('');
+  const [demandPools, setDemandPools] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [farmerPhone, setFarmerPhone] = useState('');
   const [flowStep, setFlowStep] = useState('initial');
 
@@ -160,12 +165,130 @@ export default function BasicPhone() {
 
   const recognitionRef = useRef(null);
   const audioRef = useRef(null);
+  const screenContentRef = useRef(null);
+  // Authenticate Basic Phone API requests using the JWT session.
+const getAuthConfig = (token = authToken) => {
+  if (!token) return null;
 
-  const menuOptions = {
-    '1': 'কৃষক নিবন্ধন',
-    '2': 'ফসলের তালিকা',
-    '3': 'একক রূপান্তর',
+  return {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
   };
+};
+
+// Obtain a JWT for the verified farmer's phone number.
+const authenticatePhoneFarmer = async (phone) => {
+  const response = await axios.post(`${API_BASE}/auth/login`, {
+    phone: cleanPhoneNumber(phone),
+  });
+
+  const token = response.data.token;
+  const user = response.data.data;
+
+  if (!token || user?.role !== 'FARMER') {
+    throw new Error('Farmer authentication failed.');
+  }
+
+  setAuthToken(token);
+  setCurrentFarmer(user);
+
+  return { token, user };
+};
+    // Fetch notifications belonging to the currently logged-in farmer.
+const fetchFarmerNotifications = async (farmerId, token = authToken) => {
+  try {
+    if (!farmerId || !token) {
+      setNotifications([]);
+      setVoiceStatus('অনুগ্রহ করে প্রথমে লগইন করুন।');
+      return;
+    }
+
+    const response = await axios.get(
+      `${API_BASE}/notifications/farmer/me`,
+      getAuthConfig(token)
+    );
+
+    const result = response.data?.data || response.data;
+
+    const notificationList = Array.isArray(result)
+      ? result
+      : result?.notifications || [];
+
+    setNotifications(notificationList);
+  } catch (error) {
+    console.error('Failed to fetch farmer notifications:', error);
+    setNotifications([]);
+    setVoiceStatus(
+      error.response?.data?.message || 'নোটিফিকেশন লোড করা যায়নি।'
+    );
+  }
+};
+  // Mark one notification as read.
+  // Mark one notification as read using the authenticated farmer's JWT.
+const markNotificationAsRead = async (notification) => {
+  const notificationId = notification?._id || notification?.id;
+
+  if (!notificationId) {
+    setVoiceStatus('নোটিফিকেশন ID পাওয়া যায়নি।');
+    return;
+  }
+
+  if (!authToken) {
+    setVoiceStatus('অনুগ্রহ করে প্রথমে লগইন করুন।');
+    return;
+  }
+
+  try {
+    await axios.patch(
+      `${API_BASE}/notifications/${notificationId}/read`,
+      {},
+      getAuthConfig()
+    );
+
+    setNotifications((previous) =>
+      previous.map((item) =>
+        (item._id || item.id) === notificationId
+          ? { ...item, isRead: true }
+          : item
+      )
+    );
+
+    setVoiceStatus('নোটিফিকেশনটি পড়া হয়েছে।');
+  } catch (error) {
+    console.error('Mark notification read error:', error);
+
+    setVoiceStatus(
+      error.response?.data?.message ||
+      'নোটিফিকেশনটি পড়া হিসেবে চিহ্নিত করা যায়নি।'
+    );
+  }
+};
+  // Scroll the phone display up or down.
+  const scrollPhoneScreen = (direction) => {
+    if (!screenContentRef.current) return;
+
+    screenContentRef.current.scrollBy({
+      top: direction * 100,
+      behavior: 'smooth',
+    });
+  };
+  const unreadNotificationCount = notifications.filter(
+  (notification) => !notification.isRead
+  ).length;
+  const menuOptions = currentFarmer
+  ? {
+      '1': 'ফসলের তালিকা',
+      '2': 'একক রূপান্তর',
+      '3': 'আমার নোটিফিকেশন',
+      '4': 'আমার ডিমান্ড পুল',
+      '5': 'লগ আউট',
+    }
+  : {
+      '1': 'কৃষক নিবন্ধন',
+      '2': 'একক রূপান্তর',
+      '3': 'লগইন',
+    };
 
   const textSteps = [
     'registration',
@@ -175,6 +298,7 @@ export default function BasicPhone() {
     'phone',
     'quantity',
     'price',
+    'menu_login_phone',
     'conversion_amount',
   ];
 
@@ -183,6 +307,7 @@ export default function BasicPhone() {
     'phone',
     'quantity',
     'price',
+    'menu_login_phone',
     'conversion_amount',
   ];
 
@@ -692,9 +817,6 @@ export default function BasicPhone() {
     setVoiceAnswer('');
     setVoiceStatus('কল শুরু হচ্ছে...');
     setFlowStep('initial');
-    setCurrentFarmer(null);
-    setFarmerPhone('');
-    setFarmerData(null);
     setTextAnswer('');
     setDialInput('');
 
@@ -837,10 +959,16 @@ export default function BasicPhone() {
           }
         );
 
-        const farmer = response.data.data;
+        // Obtain a JWT immediately after successful farmer registration.
+        const { token, user } = await authenticatePhoneFarmer(
+          updatedAnswers.phone
+        );
 
-        setCurrentFarmer(farmer || null);
+        setFarmerPhone(cleanPhoneNumber(updatedAnswers.phone));
         setFarmerData(updatedAnswers);
+
+        // Load notifications using the new JWT.
+        await fetchFarmerNotifications(user._id, token);
 
         setVoiceStatus(
           'আপনার কৃষক নিবন্ধন সফল হয়েছে।'
@@ -894,59 +1022,62 @@ export default function BasicPhone() {
   };
 
   // Verify an already registered farmer.
-  const verifyRegisteredFarmer = async (phone) => {
-    const cleanPhone = cleanPhoneNumber(phone);
+  // Verify an already registered farmer and obtain a JWT.
+const verifyRegisteredFarmer = async (phone) => {
+  const cleanPhone = cleanPhoneNumber(phone);
 
-    if (!/^01[0-9]{9}$/.test(cleanPhone)) {
+  if (!/^01[0-9]{9}$/.test(cleanPhone)) {
+    setVoiceStatus(
+      'সঠিক ১১ সংখ্যার মোবাইল নম্বর লিখুন বা বলুন।'
+    );
+
+    askVoiceQuestion('try_again', verifyRegisteredFarmer);
+    return;
+  }
+
+  try {
+    setVoiceStatus('আপনার নিবন্ধন যাচাই করা হচ্ছে...');
+
+    // First verify that the farmer is registered.
+    await axios.get(
+      `${API_BASE}/farmers/check/${encodeURIComponent(cleanPhone)}`
+    );
+
+    // Obtain a JWT for authenticated API requests.
+    const { token, user } = await authenticatePhoneFarmer(cleanPhone);
+
+    setFarmerPhone(cleanPhone);
+
+    // Load notifications using the newly obtained JWT.
+    await fetchFarmerNotifications(user._id, token);
+
+    setVoiceAnswer(`নিবন্ধিত: ${user.name}`);
+
+    setVoiceStatus('আপনার নিবন্ধন পাওয়া গেছে।');
+
+    setFlowStep('continue_listing');
+
+    askVoiceQuestion(
+      'ask_continue_listing',
+      handleContinueListingAnswer
+    );
+  } catch (error) {
+    if (error.response?.status === 404) {
       setVoiceStatus(
-        'সঠিক ১১ সংখ্যার মোবাইল নম্বর লিখুন বা বলুন।'
+        'এই নম্বরে কোনো নিবন্ধন পাওয়া যায়নি।'
       );
+      setVoiceAnswer('নিবন্ধন পাওয়া যায়নি।');
+      setFlowStep('phone_not_found');
+    } else {
+      console.error('Farmer verification/login error:', error);
 
-      askVoiceQuestion('try_again', verifyRegisteredFarmer);
-      return;
+      setVoiceStatus(
+        error.response?.data?.message ||
+        'লগইন করা যায়নি। সার্ভার বা মোবাইল নম্বর পরীক্ষা করুন।'
+      );
     }
-
-    try {
-      setVoiceStatus(
-        'আপনার নিবন্ধন যাচাই করা হচ্ছে...'
-      );
-
-      const response = await axios.get(
-        `${API_BASE}/farmers/check/${encodeURIComponent(cleanPhone)}`
-      );
-
-      const farmer = response.data.data;
-
-      setCurrentFarmer(farmer);
-      setFarmerPhone(cleanPhone);
-      setVoiceAnswer(`নিবন্ধিত: ${farmer.name}`);
-
-      setVoiceStatus(
-        'আপনার নিবন্ধন পাওয়া গেছে।'
-      );
-
-      setFlowStep('continue_listing');
-
-      askVoiceQuestion(
-        'ask_continue_listing',
-        handleContinueListingAnswer
-      );
-    } catch (error) {
-      if (error.response?.status === 404) {
-        setVoiceStatus(
-          'এই নম্বরে কোনো নিবন্ধন পাওয়া যায়নি।'
-        );
-        setVoiceAnswer('নিবন্ধন পাওয়া যায়নি।');
-        setFlowStep('phone_not_found');
-      } else {
-        console.error(error);
-        setVoiceStatus(
-          'সার্ভারের সাথে যোগাযোগ করা যায়নি।'
-        );
-      }
-    }
-  };
-
+  }
+};
   // Phone keypad input.
   const handleKeyPress = (key) => {
     if (screen === 'voice') {
@@ -1090,6 +1221,57 @@ export default function BasicPhone() {
     }
   };
 
+  // Verify farmer login from the USSD main menu.
+  
+// Verify farmer login from the USSD main menu and obtain a JWT.
+const loginFarmerFromMenu = async (phone) => {
+  const cleanPhone = cleanPhoneNumber(phone);
+
+  if (!/^01[0-9]{9}$/.test(cleanPhone)) {
+    setVoiceStatus('সঠিক ১১ সংখ্যার মোবাইল নম্বর লিখুন।');
+    return;
+  }
+
+  try {
+    setVoiceStatus('আপনার নিবন্ধন যাচাই করা হচ্ছে...');
+
+    // Confirm that this phone number belongs to a registered farmer.
+    await axios.get(
+      `${API_BASE}/farmers/check/${encodeURIComponent(cleanPhone)}`
+    );
+
+    // Obtain a JWT for protected API requests.
+    const { token, user } = await authenticatePhoneFarmer(cleanPhone);
+
+    setFarmerPhone(cleanPhone);
+
+    // Load notifications using the newly obtained JWT.
+    await fetchFarmerNotifications(user._id, token);
+
+    setScreen('menu');
+    setFlowStep('initial');
+    setSelectedService('');
+    setVoiceAnswer('');
+    setVoiceStatus('');
+    setTextAnswer('');
+    setDialInput('');
+  } catch (error) {
+    console.error('Menu login error:', error);
+
+    if (error.response?.status === 404) {
+      setVoiceStatus(
+        'এই নম্বরে নিবন্ধন পাওয়া যায়নি। আবার চেষ্টা করুন।'
+      );
+    } else {
+      setVoiceStatus(
+        error.response?.data?.message ||
+        'লগইন করা যায়নি। সার্ভার বা মোবাইল নম্বর পরীক্ষা করুন।'
+      );
+    }
+  }
+};
+
+
   // Main Call / OK button.
   const handleCall = () => {
     if (screen === 'home') {
@@ -1109,48 +1291,116 @@ export default function BasicPhone() {
       const option = dialInput.trim();
       setDialInput('');
 
-      if (option === '1') {
-        startVoiceCall();
-        return;
-      }
+      if (!currentFarmer) {
+        if (option === '1') {
+          startVoiceCall();
+          return;
+        }
 
-      if (option === '2') {
-        setSelectedService('ফসলের তালিকা');
-        setScreen('voice');
-        setFlowStep('phone');
-        setTextAnswer('');
-        setVoiceStatus(
-          'আপনার নিবন্ধিত মোবাইল নম্বর লিখুন।'
-        );
+        if (option === '2') {
+          setSelectedService('একক রূপান্তর');
+          setScreen('voice');
+          setFlowStep('conversion_unit');
+          setConversionData({ ...EMPTY_CONVERSION });
+          setVoiceStatus('রূপান্তর করতে একক নির্বাচন করুন।');
+          return;
+        }
 
-        askVoiceQuestion(
-          'ask_phone',
-          verifyRegisteredFarmer
-        );
+        if (option === '3') {
+          setScreen('voice');
+          setFlowStep('menu_login_phone');
+          setTextAnswer('');
+          setVoiceAnswer('');
+          setSelectedService('লগইন');
+          setVoiceStatus('আপনার নিবন্ধিত মোবাইল নম্বর লিখুন।');
+          return;
+        }
+      } else {
+        if (option === '1') {
+          handleServicesListCrops();
+          return;
+        }
 
-        return;
-      }
+        if (option === '2') {
+          handleServicesUnitConversion();
+          return;
+        }
 
-      if (option === '3') {
-        setSelectedService('একক রূপান্তর');
-        setScreen('voice');
-        setFlowStep('conversion_unit');
-        setTextAnswer('');
-        setDialInput('');
-        setVoiceAnswer('');
-        setConversionData({ ...EMPTY_CONVERSION });
-        setVoiceStatus(
-          'রূপান্তর করতে একক নির্বাচন করুন।'
-        );
+        if (option === '3') {
+          handleServicesNotifications();
+          return;
+        }
 
-        return;
+        if (option === '4') {
+          handleServicesDemandPools();
+          return;
+        }
+
+        if (option === '5') {
+          handleServicesLogout();
+          setScreen('home');
+          return;
+        }
       }
 
       setScreen('invalid');
       return;
     }
 
+    // Keep the rest of your original handleCall function unchanged.
+
     if (screen !== 'voice') return;
+        // Notification screen keypad actions.
+    if (flowStep === 'notifications') {
+      const option = dialInput.trim();
+      setDialInput('');
+
+      if (option === '0') {
+        setScreen('menu');
+        setFlowStep('initial');
+        setSelectedService('');
+        setVoiceStatus('');
+        return;
+      }
+
+      if (option === '9') {
+        fetchFarmerNotifications(currentFarmer?._id);
+        return;
+      }
+
+      const index = Number(option) - 1;
+
+      if (
+        /^[1-8]$/.test(option) &&
+        notifications[index]
+      ) {
+        markNotificationAsRead(notifications[index]);
+        return;
+      }
+
+      setVoiceStatus(
+        'নোটিফিকেশন পড়তে ১-৮, রিফ্রেশ করতে ৯, অথবা মেনুতে ফিরতে ০ চাপুন।'
+      );
+
+      return;
+    }
+    // Demand-pool screen: press 0 to return to the logged-in menu.
+    if (flowStep === 'demand_pools') {
+      if (dialInput.trim() === '0') {
+        setScreen('menu');
+        setFlowStep('initial');
+        setDialInput('');
+        setTextAnswer('');
+        setVoiceAnswer('');
+        setVoiceStatus('');
+        setSelectedService('');
+      } else {
+        setDialInput('');
+        setVoiceStatus('প্রধান মেনুতে ফিরতে ০ চাপুন।');
+      }
+
+      return;
+    }
 
     stopVoice();
 
@@ -1160,7 +1410,10 @@ export default function BasicPhone() {
 
     setDialInput('');
     setTextAnswer('');
-
+    if (flowStep === 'menu_login_phone') {
+      loginFarmerFromMenu(answer);
+      return;
+    }
     // Initial registered/new farmer selection.
     if (flowStep === 'initial') {
       const choice = normalizeChoice(answer);
@@ -1512,37 +1765,166 @@ export default function BasicPhone() {
       return;
     }
 
+
     setVoiceStatus('বর্তমান প্রশ্নের উত্তর দিন।');
   };
-
-  const handleBack = () => {
-    stopVoice();
-
-    if (multiTapRef.current.timer) {
-      clearTimeout(multiTapRef.current.timer);
-    }
-
+    // Login completed successfully.
+  const handleServicesLogin = (farmer) => {
+    setCurrentFarmer(farmer);
+    setFarmerPhone(farmer.phone || '');
     setScreen('home');
-    setDialInput('');
-    setTextAnswer('');
-    setSelectedService('');
-    setVoiceAnswer('');
     setVoiceStatus('');
-
-    setFlowStep('initial');
-    setCurrentFarmer(null);
-    setFarmerPhone('');
-    setFarmerData(null);
-    setFarmerAnswers({ ...EMPTY_FARMER });
-    setListingData({ ...EMPTY_LISTING });
-    setConversionData({ ...EMPTY_CONVERSION });
-
-    multiTapRef.current = {
-      key: '',
-      index: 0,
-      timer: null,
-    };
   };
+
+  // Start the existing farmer registration workflow.
+  const handleServicesRegister = () => {
+    startVoiceCall();
+  };
+
+  // Open crop listing for the logged-in farmer.
+  const handleServicesListCrops = () => {
+    if (!currentFarmer?._id) return;
+
+    setScreen('voice');
+    setSelectedService('ফসলের তালিকা');
+    setVoiceAnswer('');
+    setTextAnswer('');
+    setDialInput('');
+
+    beginCropListing();
+  };
+
+  // Open the existing unit conversion workflow.
+  const handleServicesUnitConversion = () => {
+    setScreen('voice');
+    setSelectedService('একক রূপান্তর');
+    setFlowStep('conversion_unit');
+    setConversionData({ ...EMPTY_CONVERSION });
+    setVoiceAnswer('');
+    setTextAnswer('');
+    setDialInput('');
+    setVoiceStatus('রূপান্তর করতে একক নির্বাচন করুন।');
+  };
+
+  // These two screens will be connected to database-backed features next.
+  // Open the farmer's notification inbox.
+  // Open the farmer's notification inbox using authenticated access.
+const handleServicesNotifications = async () => {
+  if (!currentFarmer?._id || !authToken) {
+    setVoiceStatus('অনুগ্রহ করে প্রথমে লগইন করুন।');
+    return;
+  }
+
+  setScreen('voice');
+  setFlowStep('notifications');
+  setSelectedService('আমার নোটিফিকেশন');
+  setDialInput('');
+  setTextAnswer('');
+  setVoiceAnswer('');
+  setVoiceStatus('নোটিফিকেশন লোড হচ্ছে...');
+
+  await fetchFarmerNotifications(currentFarmer._id, authToken);
+};
+    // Load the logged-in farmer's demand pools using JWT authentication.
+    const handleServicesDemandPools = async () => {
+      if (!currentFarmer?._id || !authToken) {
+        setVoiceStatus('অনুগ্রহ করে প্রথমে লগইন করুন।');
+        return;
+      }
+
+      try {
+        setScreen('voice');
+        setFlowStep('demand_pools');
+        setSelectedService('আমার ডিমান্ড পুল');
+        setVoiceStatus('আপনার ডিমান্ড পুল লোড হচ্ছে...');
+        setDialInput('');
+        setTextAnswer('');
+        setVoiceAnswer('');
+
+        const response = await axios.get(
+          `${API_BASE}/buyer-demand-pools`,
+          getAuthConfig(authToken)
+        );
+
+        setDemandPools(response.data.pools || []);
+        setVoiceStatus('');
+      } catch (error) {
+        console.error('Failed to load farmer demand pools:', error);
+        setDemandPools([]);
+
+        setVoiceStatus(
+          error.response?.data?.message ||
+          'ডিমান্ড পুল লোড করা যায়নি। আবার চেষ্টা করুন।'
+        );
+      }
+    };
+// Only the explicit Log Out option should clear the farmer.
+   // Log out and clear the Basic Phone authentication session.
+    const handleServicesLogout = () => {
+      stopVoice();
+
+      setCurrentFarmer(null);
+      setAuthToken('');
+      setFarmerPhone('');
+      setFarmerData(null);
+      setNotifications([]);
+      setDemandPools([]);
+
+      setScreen('home');
+      setFlowStep('initial');
+      setSelectedService('');
+      setVoiceStatus('');
+      setVoiceAnswer('');
+      setDialInput('');
+      setTextAnswer('');
+    };
+
+    const handleBack = () => {
+      stopVoice();
+
+      if (multiTapRef.current.timer) {
+        clearTimeout(multiTapRef.current.timer);
+      }
+
+      // Return from a service screen to the main menu.
+      // Keep the farmer logged in.
+      if (screen === 'voice' && currentFarmer) {
+        setScreen('menu');
+        setDialInput('');
+        setTextAnswer('');
+        setSelectedService('');
+        setVoiceAnswer('');
+        setVoiceStatus('');
+        setFlowStep('initial');
+        return;
+      }
+
+      // Return from the menu to the phone home screen.
+      // Do not log the farmer out.
+      if (screen === 'menu') {
+        setScreen('home');
+        setDialInput('');
+        return;
+      }
+
+      setScreen('home');
+      setDialInput('');
+      setTextAnswer('');
+      setSelectedService('');
+      setVoiceAnswer('');
+      setVoiceStatus('');
+      setFlowStep('initial');
+
+      setFarmerAnswers({ ...EMPTY_FARMER });
+      setListingData({ ...EMPTY_LISTING });
+      setConversionData({ ...EMPTY_CONVERSION });
+
+      multiTapRef.current = {
+        key: '',
+        index: 0,
+        timer: null,
+      };
+    };
 
   const isTextEntry = textSteps.includes(flowStep);
 
@@ -1552,17 +1934,21 @@ export default function BasicPhone() {
         <div className="phone-brand">NOKIA</div>
 
         <div className="phone-screen">
+          <div className="phone-screen-content" ref={screenContentRef}>
           {screen === 'home' && (
             <>
               <div className="screen-status">
                 Network ●●●● Battery ▰
               </div>
-              <h3>কৃষি সংযোগ</h3>
+
+              <h3>শস্যসেতু</h3>
               <p>স্বাগতম!</p>
               <p>কোড লিখুন:</p>
+
               <div className="dial-display">
                 {dialInput || ' '}
               </div>
+
               <p className="screen-hint">
                 *123# অথবা *234#
               </p>
@@ -1571,7 +1957,7 @@ export default function BasicPhone() {
 
           {screen === 'menu' && (
             <>
-              <h3>কৃষি সংযোগ</h3>
+              <h3>শস্যসেতু</h3>
               <p>প্রধান মেনু</p>
 
               {Object.entries(menuOptions).map(
@@ -1582,9 +1968,17 @@ export default function BasicPhone() {
                 )
               )}
 
-              <div className="dial-display">
-                নির্বাচন: {dialInput || '_'}
-              </div>
+              <input
+                type="text"
+                className="menu-number-input"
+                value={dialInput}
+                onChange={(event) =>
+                  setDialInput(event.target.value.replace(/[^0-9]/g, '').slice(0, 1))
+                }
+                placeholder="Option number"
+                inputMode="numeric"
+                maxLength={1}
+              />
 
               <p>নম্বর লিখে OK চাপুন।</p>
             </>
@@ -1593,7 +1987,11 @@ export default function BasicPhone() {
           {screen === 'voice' && (
             <>
               <h3>
-                {flowStep.startsWith('conversion')
+                {flowStep === 'notifications'
+                  ? 'আমার নোটিফিকেশন'
+                  : flowStep === 'demand_pools'
+                  ? 'আমার ডিমান্ড পুল'
+                  : flowStep.startsWith('conversion')
                   ? 'একক রূপান্তর'
                   : 'বাংলা ভয়েস কল'}
               </h3>
@@ -1622,6 +2020,9 @@ export default function BasicPhone() {
 
               {flowStep === 'phone' && (
                 <p>নিবন্ধিত মোবাইল নম্বর লিখুন</p>
+              )}
+              {flowStep === 'menu_login_phone' && (
+                <p>আপনার নিবন্ধিত মোবাইল নম্বর লিখুন</p>
               )}
 
               {flowStep === 'phone_not_found' && (
@@ -1741,6 +2142,136 @@ export default function BasicPhone() {
                   আপনার ফসলের তালিকা সফলভাবে তৈরি হয়েছে!
                 </p>
               )}
+                          {flowStep === 'notifications' && (
+                <>
+                  <p>আপনার নোটিফিকেশন:</p>
+
+                  <p>
+                    অপঠিত নোটিফিকেশন: {unreadNotificationCount}
+                  </p>
+
+                  {notificationsLoading && (
+                    <p>নোটিফিকেশন লোড হচ্ছে...</p>
+                  )}
+
+                  {!notificationsLoading &&
+                    notifications.length === 0 && (
+                      <p>আপনার কোনো নোটিফিকেশন নেই।</p>
+                    )}
+
+                  {!notificationsLoading &&
+                    notifications.slice(0, 8).map(
+                      (notification, index) => (
+                        <div
+                          key={
+                            notification._id ||
+                            notification.id ||
+                            index
+                          }
+                          className="demand-pool-item"
+                        >
+                          <p>
+                            <strong>{index + 1}. </strong>
+                            {notification.title || 'নতুন নোটিফিকেশন'}
+                          </p>
+
+                          <p>
+                            {notification.message ||
+                              notification.body ||
+                              'বিস্তারিত তথ্য পাওয়া যায়নি।'}
+                          </p>
+
+                          <p>
+                            তারিখ:{' '}
+                            {notification.createdAt ||
+                            notification.created_at
+                              ? new Date(
+                                  notification.createdAt ||
+                                  notification.created_at
+                                ).toLocaleString('en-GB')
+                              : '—'}
+                          </p>
+
+                          <p>
+                            অবস্থা:{' '}
+                            {notification.isRead
+                              ? 'পড়া হয়েছে'
+                              : 'অপঠিত'}
+                          </p>
+
+                          {!notification.isRead && (
+                            <p>
+                              {index + 1} চাপুন: পড়া হয়েছে হিসেবে চিহ্নিত করুন।
+                            </p>
+                          )}
+                        </div>
+                      )
+                    )}
+
+                  <p>৯. নোটিফিকেশন রিফ্রেশ</p>
+                  <p>০. প্রধান মেনুতে ফিরুন</p>
+                </>
+              )}
+            {flowStep === 'demand_pools' && (
+              <>
+                <p>আপনার ফসলের ডিমান্ড পুল:</p>
+
+                {demandPools.length === 0 ? (
+                  <p>আপনার কোনো সক্রিয় ডিমান্ড পুল নেই।</p>
+                ) : (
+                  demandPools.map((pool) => (
+                    <div
+                      key={pool._id}
+                      className="demand-pool-item"
+                    >
+                      <p>
+                        <strong>পুল ID:</strong>{' '}
+                        {pool.pool_id || pool._id}
+                      </p>
+
+                      <p>
+                        <strong>ফসল:</strong>{' '}
+                        {pool.listing?.crop?.name || 'তথ্য পাওয়া যায়নি'}
+                      </p>
+
+                      <p>
+                        <strong>লক্ষ্যমাত্রার দাম:</strong>{' '}
+                        {pool.target_price_bdt} BDT/KG
+                      </p>
+
+                      <p>
+                        <strong>মোট পরিমাণ:</strong>{' '}
+                        {pool.total_quantity_kg} KG
+                      </p>
+
+                      <p>
+                        <strong>ন্যূনতম পরিমাণ:</strong>{' '}
+                        {pool.minimum_quantity_kg} KG
+                      </p>
+
+                      <p>
+                        <strong>ক্রেতা:</strong>{' '}
+                        {pool.total_buyers} / {pool.minimum_buyers}
+                      </p>
+
+                      <p>
+                        <strong>শেষ তারিখ:</strong>{' '}
+                        {pool.deadline
+                          ? new Date(pool.deadline).toLocaleDateString('en-GB')
+                          : '—'}
+                      </p>
+
+                      <p>
+                        <strong>অবস্থা:</strong>{' '}
+                        {pool.status}
+                      </p>
+                    </div>
+                  ))
+                )}
+
+                <p>প্রধান মেনুতে ফিরতে ০ চাপুন।</p>
+              </>
+            )}
 
               {!isTextEntry && (
                 <div className="dial-display">
@@ -1851,6 +2382,30 @@ export default function BasicPhone() {
           )}
         </div>
 
+
+  <div className="screen-scroll-controls">
+    <button
+      type="button"
+      onClick={() => scrollPhoneScreen(-1)}
+      aria-label="Scroll up"
+      title="Scroll up"
+    >
+      ▲
+    </button>
+
+    <span>SCROLL</span>
+
+    <button
+      type="button"
+      onClick={() => scrollPhoneScreen(1)}
+      aria-label="Scroll down"
+      title="Scroll down"
+    >
+      ▼
+    </button>
+  </div>
+        </div>
+
         <div className="phone-controls">
           <button onClick={handleBack}>Back</button>
           <button onClick={handleCall}>Call / OK</button>
@@ -1897,6 +2452,7 @@ export default function BasicPhone() {
         >
           Clear
         </button>
+    
       </div>
     </div>
   );
