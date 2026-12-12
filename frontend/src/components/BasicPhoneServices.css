@@ -1,0 +1,122 @@
+.basic-phone-services {
+  min-height: 100%;
+  font-family: 'Courier New', monospace;
+  color: #172517;
+  overflow-wrap: anywhere;
+}
+
+.basic-phone-services h3 {
+  text-align: center;
+  font-size: 17px;
+  margin: 12px 0;
+  font-weight: bold;
+}
+
+.basic-phone-services p {
+  margin: 9px 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.services-status {
+  font-size: 10px;
+  border-bottom: 1px solid #63745b;
+  padding-bottom: 6px;
+}
+
+.services-menu-title {
+  border-bottom: 1px dashed #63745b;
+  padding-bottom: 6px;
+}
+
+.services-option {
+  display: block;
+  width: 100%;
+  padding: 7px 4px;
+  margin: 3px 0;
+  border: none;
+  border-bottom: 1px solid #a2b391;
+  background: transparent;
+  color: #172517;
+  text-align: left;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.services-option:active {
+  background: #a9bd91;
+}
+
+.login-option {
+  color: #234d20;
+}
+
+.logout-option {
+  color: #8a2929;
+}
+
+.notification-home-alert {
+  margin-top: 13px;
+  padding: 8px 5px;
+  border: 1px dashed #8a6923;
+  background: #e4e5b9;
+  color: #654b0d;
+  font-size: 11px;
+  font-weight: bold;
+}
+
+.notification-home-alert small {
+  display: block;
+  margin-top: 5px;
+  font-size: 10px;
+  font-weight: normal;
+}
+
+.basic-phone-services form {
+  margin-top: 12px;
+}
+
+.basic-phone-services input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 5px;
+  border: 1px solid #66785c;
+  border-radius: 3px;
+  background: #dce8c9;
+  color: #172517;
+  font-family: inherit;
+  font-size: 14px;
+}
+
+.services-submit,
+.services-back {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px;
+  border: 1px solid #526747;
+  border-radius: 4px;
+  background: #526747;
+  color: white;
+  font-family: inherit;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.services-submit:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.services-back {
+  background: #e0e9d2;
+  color: #172517;
+}
+
+.services-message {
+  color: #8a2929;
+  font-size: 11px !important;
+  line-height: 1.5;
+}
