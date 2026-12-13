@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import axios from 'axios';
 import { Search, Plus, TrendingDown, TrendingUp, CheckCircle2, MapPin, Package, Scale } from 'lucide-react';
 
-const API_BASE = 'http://localhost:5000/api/v1/market';
+const API_BASE = '/api/v1/market';
 
 export default function MarketplaceView() {
   const [listings, setListings] = useState([]);
@@ -11,6 +11,7 @@ export default function MarketplaceView() {
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [showBenchmarks, setShowBenchmarks] = useState(true);
+  const [routingNotice, setRoutingNotice] = useState(null);
 
   // Filters
   const [filters, setFilters] = useState({
@@ -82,9 +83,23 @@ export default function MarketplaceView() {
   const handleCreateListing = async (e) => {
     e.preventDefault();
     setFormError('');
+    setRoutingNotice(null);
     setSubmitting(true);
     try {
-      await axios.post(`${API_BASE}/listings`, form);
+      const res = await axios.post(`${API_BASE}/listings`, form);
+      const routing = res.data.routing;
+
+      if (routing && !routing.valid) {
+        setRoutingNotice({ type: 'error', text: res.data.message });
+      } else if (routing?.market_channel === 'WHOLESALE') {
+        setRoutingNotice({
+          type: 'info',
+          text: `${res.data.message} View it in the Double Auction tab.`,
+        });
+      } else {
+        setRoutingNotice({ type: 'success', text: res.data.message || 'Listing published to Retail Marketplace.' });
+      }
+
       setShowForm(false);
       setForm((prev) => ({ ...prev, quantity_kg: '', asking_price_bdt: '' }));
       await fetchListings(filters);
@@ -125,9 +140,9 @@ export default function MarketplaceView() {
       {/* Header Row */}
       <div className="section-header">
         <div>
-          <h1 className="page-title">Crop Marketplace &amp; DAM Benchmarks</h1>
+          <h1 className="page-title">Retail Crop Marketplace &amp; DAM Benchmarks</h1>
           <p className="page-subtitle">
-            Direct farm-to-buyer listings verified against Department of Agricultural Marketing (DAM) daily prices.
+            Showing retail storefront lots only. Bulk lots at or above each crop&apos;s wholesale threshold route automatically to the Double Auction tab.
           </p>
         </div>
         <div style={{ display: 'flex', gap: '0.6rem' }}>
@@ -140,12 +155,39 @@ export default function MarketplaceView() {
         </div>
       </div>
 
+      {/* Routing Feedback Banner */}
+      {routingNotice && (
+        <div
+          style={{
+            marginBottom: '1rem',
+            padding: '0.85rem 1rem',
+            borderRadius: '8px',
+            fontWeight: 500,
+            backgroundColor:
+              routingNotice.type === 'error'
+                ? '#fee2e2'
+                : routingNotice.type === 'info'
+                ? '#dbeafe'
+                : '#dcfce7',
+            color:
+              routingNotice.type === 'error'
+                ? '#991b1b'
+                : routingNotice.type === 'info'
+                ? '#1e40af'
+                : '#166534',
+            border: '1px solid currentColor',
+          }}
+        >
+          {routingNotice.text}
+        </div>
+      )}
+
       {/* Verified DAM Benchmark Ticker */}
       {showBenchmarks && (
         <div className="card" style={{ marginBottom: '1.25rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-            <strong style={{ fontSize: '0.95rem' }}>Verified DAM Daily Benchmarks (BDT / kg)</strong>
-            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Source: DAM Daily Market Report</span>
+            <strong style={{ fontSize: '0.95rem' }}>Market price benchmarks (BDT / kg)</strong>
+            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Latest stored price by crop and grade</span>
           </div>
           <div className="benchmark-strip">
             {benchmarks.map((b) => (
@@ -153,6 +195,7 @@ export default function MarketplaceView() {
                 <div className="benchmark-crop">
                   {b.crop?.name} <span className="grade-pill">Grade {b.grade}</span>
                 </div>
+                <small>{b.source}</small>
                 <div className="benchmark-price">৳{b.benchmark_price_bdt.toFixed(2)} / {b.crop?.unit || 'kg'}</div>
               </div>
             ))}
@@ -208,7 +251,7 @@ export default function MarketplaceView() {
               <input
                 type="number"
                 min="1"
-                placeholder="e.g. 500"
+                placeholder="e.g. 150 (Retail) or 600 (Wholesale)"
                 value={form.quantity_kg}
                 onChange={(e) => setForm({ ...form, quantity_kg: e.target.value })}
                 required
@@ -303,10 +346,10 @@ export default function MarketplaceView() {
 
       {/* Listings Grid */}
       {loading ? (
-        <div className="card" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>Loading marketplace listings...</div>
+        <div className="card" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>Loading retail listings...</div>
       ) : listings.length === 0 ? (
         <div className="card" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
-          No crop listings match your current filters.
+          No retail crop listings match your current filters.
         </div>
       ) : (
         <div className="listings-grid">
@@ -314,7 +357,9 @@ export default function MarketplaceView() {
             <div key={item._id} className="card listing-card">
               <div className="listing-top">
                 <div>
-                  <span className="listing-id">{item.listing_id} • {item.crop?.category}</span>
+                  <span className="listing-id">
+                    {item.listing_id} • {item.crop?.category} • {item.market_channel === 'SPLIT' ? 'SPLIT (RETAIL SHARE)' : 'RETAIL'}
+                  </span>
                   <h3 className="listing-title">
                     {item.crop?.name} <span className="bangla-name">{item.crop?.bangla_name}</span>
                   </h3>
@@ -335,7 +380,13 @@ export default function MarketplaceView() {
               </div>
 
               <div className="listing-meta">
-                <div><Package size={15} /> Available: <strong>{item.available_kg.toLocaleString()} kg</strong> (of {item.quantity_kg.toLocaleString()} kg)</div>
+                <div>
+                  <Package size={15} /> Retail Available:{' '}
+                  <strong>{(item.retail_qty_kg ?? item.available_kg).toLocaleString()} kg</strong>
+                  {item.market_channel === 'SPLIT'
+                    ? ` (${item.wholesale_qty_kg.toLocaleString()} kg in Wholesale Auction)`
+                    : ` (of ${item.quantity_kg.toLocaleString()} kg)`}
+                </div>
                 <div><MapPin size={15} /> Hub: <strong>{item.hub?.name}</strong> ({item.hub?.district})</div>
                 <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
                   Farmer: {item.farmer?.name} ({item.farmer?.district}) • Harvested {new Date(item.harvest_date).toLocaleDateString()}

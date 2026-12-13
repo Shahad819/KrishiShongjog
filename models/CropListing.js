@@ -12,6 +12,27 @@ const cropListingSchema = new mongoose.Schema(
     asking_price_bdt: { type: Number, required: true },
     harvest_date: { type: Date, required: true },
     status: { type: String, enum: ['AVAILABLE', 'RESERVED', 'SOLD_OUT'], default: 'AVAILABLE' },
+
+    // Module 2: Dual-market routing, delivery window & auction observability
+    delivery_window: { type: String, default: 'WINDOW-2026-W1', trim: true },
+    market_channel: {
+      type: String,
+      enum: ['WHOLESALE', 'RETAIL', 'SPLIT', 'REJECTED'],
+      default: 'WHOLESALE',
+    },
+    wholesale_qty_kg: { type: Number, default: 0 },
+    retail_qty_kg: { type: Number, default: 0 },
+    auction_status: {
+      type: String,
+      enum: ['PENDING', 'MATCHED', 'PARTIAL_FILL', 'UNMATCHED', 'REJECTED_COLLAR', 'RETAIL_POOL'],
+      default: 'PENDING',
+    },
+    cleared_price_bdt: { type: Number, default: null },
+    reason_code: { type: String, default: 'ROUTED_WHOLESALE_DEFAULT' },
+    reason_explanation: {
+      type: String,
+      default: 'Existing listing queued for wholesale auction evaluation.',
+    },
   },
   { timestamps: true }
 );

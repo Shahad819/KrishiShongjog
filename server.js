@@ -1,10 +1,14 @@
 require('dotenv').config();
 const http = require('http');
+const path = require('node:path');
+const { historyKey } = require('./services/history');
 const express = require('express');
 const cors = require('cors');
 const { Server } = require('socket.io');
 const marketRoutes = require('./routes/marketRoutes');
-require('dotenv').config();
+const farmerRoutes = require('./routes/farmerRoutes');
+const batchRoutes = require('./routes/batchRoutes');
+const auctionRoutes = require('./routes/auctionRoutes');
 
 const connectDB = require('./config/db');
 const CropListing = require('./models/CropListing');
@@ -28,10 +32,10 @@ app.use(express.json());
 app.get('/api/v1/health', async (req, res, next) => {
   try {
     const listingsCount = await CropListing.countDocuments();
-    
+
     res.json({
       status: 'ok',
-      service: 'KrishiShongjog Member 2 API (MongoDB + Strict MVC)',
+      service: 'ShashyaSetu BD API',
       database: 'mongodb-connected',
       listingsCount,
       serverTime: new Date().toISOString(),
@@ -42,7 +46,17 @@ app.get('/api/v1/health', async (req, res, next) => {
 });
 
 app.use('/api/v1/market', marketRoutes);
+app.use('/api/v1/farmers', farmerRoutes);
+app.use('/api/v1/batches', batchRoutes);
+app.use('/api/v1/auctions', auctionRoutes);
+app.use('/api', (_req, res) => res.status(404).json({ message: 'Unknown API route.' }));
 
+// Serve the built React app and deep links from one address on laptop and phone.
+const dist = path.join(__dirname, 'frontend', 'dist');
+app.use(express.static(dist));
+app.get(['/', '/market', '/farmer', '/basic-phone', '/pickup-map', '/auctions', '/financial', '/batches', '/batches/:id'], (_req, res) => {
+  res.sendFile(path.join(dist, 'index.html'));
+});
 app.use(errorHandler);
 
 io.on('connection', (socket) => {
@@ -52,14 +66,18 @@ io.on('connection', (socket) => {
   });
 });
 
-const PORT = Number(process.env.PORT) || 5000;
-connectDB()
-  .then(() => {
-    server.listen(PORT, () => {
-      console.log(`Server running on http://localhost:${PORT}`);
-    });
-  })
-  .catch((err) => {
-    console.error('Failed to connect to MongoDB:', err.message);
-    process.exit(1);
-  });
+const port = Number(process.env.PORT ?? 5000);
+const host = process.env.HOST || '127.0.0.1';
+async function start() {
+  historyKey();
+  if (process.env.PUBLIC_APP_URL) {
+    const url = new URL(process.env.PUBLIC_APP_URL);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+      throw new Error('PUBLIC_APP_URL must be an HTTP(S) origin, e.g. http://192.168.1.42:5000');
+    }
+  }
+  await connectDB();
+  server.listen(port, host, () => console.log('Server running on http://' + host + ':' + server.address().port));
+}
+server.on('error', err => { console.error(err.message); process.exit(1); });
+start().catch(err => { console.error('Startup failed:', err.message); process.exit(1); });

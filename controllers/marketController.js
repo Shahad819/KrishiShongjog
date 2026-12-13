@@ -4,6 +4,8 @@ const Hub = require('../models/Hub');
 const User = require('../models/User');
 const MarketBenchmark = require('../models/MarketBenchmark');
 const CropListing = require('../models/CropListing');
+const MarketCollarConfig = require('../models/MarketCollarConfig');
+const { routeAndValidateFarmerOffer } = require('../services/doubleAuctionEngine');
 
 // Helper: build a lookup map of latest benchmark per (cropId + grade)
 async function getBenchmarkMap() {
@@ -60,12 +62,16 @@ function enrichWithBenchmark(listing, benchmarkMap) {
   };
 }
 
-// GET /api/v1/market/listings
+// GET /api/v1/market/listings (Retail Storefront Pool Only: RETAIL & SPLIT with retail_qty_kg > 0)
 exports.getListings = async (req, res, next) => {
   try {
     const { search = '', category = '', grade = '', district = '', sort = 'newest' } = req.query;
 
-    const filter = { status: { $ne: 'SOLD_OUT' } };
+    const filter = {
+      status: { $ne: 'SOLD_OUT' },
+      market_channel: { $in: ['RETAIL', 'SPLIT'] },
+      retail_qty_kg: { $gt: 0 },
+    };
     if (grade) filter.grade = grade;
 
     let listings = await CropListing.find(filter)
@@ -87,14 +93,17 @@ exports.getListings = async (req, res, next) => {
     }
     if (search.trim()) {
       const q = search.trim().toLowerCase();
-      listings = listings.filter(
-        (l) =>
-          l.crop?.name?.toLowerCase().includes(q) ||
-          l.crop?.bangla_name?.toLowerCase().includes(q) ||
-          l.farmer?.name?.toLowerCase().includes(q) ||
-          l.hub?.name?.toLowerCase().includes(q) ||
-          l.listing_id?.toLowerCase().includes(q)
-      );
+      const exactListing = listings.find((l) => l.listing_id?.toLowerCase() === q);
+      listings = exactListing
+        ? [exactListing]
+        : listings.filter(
+            (l) =>
+              l.crop?.name?.toLowerCase().includes(q) ||
+              l.crop?.bangla_name?.toLowerCase().includes(q) ||
+              l.farmer?.name?.toLowerCase().includes(q) ||
+              l.hub?.name?.toLowerCase().includes(q) ||
+              l.listing_id?.toLowerCase().includes(q)
+          );
     }
 
     const { map: benchmarkMap } = await getBenchmarkMap();
@@ -155,10 +164,19 @@ exports.getMarketMeta = async (req, res, next) => {
   }
 };
 
-// POST /api/v1/market/listings
+// POST /api/v1/market/listings (Auto-routes via Module 2 collar & threshold engine)
 exports.createListing = async (req, res, next) => {
   try {
-    const { farmerId, cropId, hubId, grade, quantity_kg, asking_price_bdt, harvest_date } = req.body;
+    const {
+      farmerId,
+      cropId,
+      hubId,
+      grade,
+      quantity_kg,
+      asking_price_bdt,
+      harvest_date,
+      delivery_window = 'WINDOW-2026-W1',
+    } = req.body;
 
     if (!farmerId || !cropId || !hubId || !grade || !quantity_kg || !asking_price_bdt) {
       return res.status(400).json({
@@ -176,6 +194,23 @@ exports.createListing = async (req, res, next) => {
       });
     }
 
+    // Look up active collar config (grade-specific first, then ALL)
+    const cfg =
+      (await MarketCollarConfig.findOne({ crop: cropId, grade, is_active: true }).lean()) ||
+      (await MarketCollarConfig.findOne({ crop: cropId, grade: 'ALL', is_active: true }).lean());
+
+    const routing = cfg
+      ? routeAndValidateFarmerOffer({ quantity_kg: qty, asking_price_bdt: price }, cfg)
+      : {
+          valid: true,
+          market_channel: 'RETAIL',
+          wholesale_qty_kg: 0,
+          retail_qty_kg: qty,
+          auction_status: 'RETAIL_POOL',
+          reason_code: 'ROUTED_RETAIL_NO_CONFIG',
+          explanation: `Routed ${qty} kg to RETAIL storefront (no collar config set for this crop yet).`,
+        };
+
     const listing_id = await Counter.getNextId('listingId', 'LIST');
 
     const created = await CropListing.create({
@@ -188,7 +223,14 @@ exports.createListing = async (req, res, next) => {
       available_kg: qty,
       asking_price_bdt: price,
       harvest_date: harvest_date ? new Date(harvest_date) : new Date(),
-      status: 'AVAILABLE',
+      status: routing.valid ? 'AVAILABLE' : 'RESERVED',
+      delivery_window,
+      market_channel: routing.market_channel,
+      wholesale_qty_kg: routing.wholesale_qty_kg,
+      retail_qty_kg: routing.retail_qty_kg,
+      auction_status: routing.auction_status,
+      reason_code: routing.reason_code,
+      reason_explanation: routing.explanation,
     });
 
     const populated = await CropListing.findById(created._id)
@@ -200,12 +242,16 @@ exports.createListing = async (req, res, next) => {
     const { map: benchmarkMap } = await getBenchmarkMap();
     const enriched = enrichWithBenchmark(populated, benchmarkMap);
 
-    // Notify connected clients in real time
     const io = req.app.get('io');
-    if (io) io.emit('market:listing_created', enriched);
+    if (io) {
+      io.emit('market:listing_created', enriched);
+      io.emit('auction:updated', { type: 'LISTING_ROUTED', listing_id });
+    }
 
     res.status(201).json({
       status: 'ok',
+      message: routing.explanation,
+      routing,
       data: enriched,
     });
   } catch (err) {
