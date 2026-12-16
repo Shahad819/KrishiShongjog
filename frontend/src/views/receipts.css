@@ -1,0 +1,126 @@
+.ledger {
+  max-width: 1150px;
+  margin: auto;
+  overflow-wrap: anywhere;
+}
+.ledger header,
+.ledger-line,
+.ledger dl div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ledger-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 20px;
+  align-items: start;
+  margin: 16px 0 28px;
+}
+.ledger .card {
+  padding: 22px;
+  max-width: 590px;
+  width: 100%;
+  min-width: 0;
+}
+.ledger small,
+.ledger a {
+  display: block;
+  color: #466757;
+  font-weight: 600;
+}
+.ledger h3,
+.ledger h2,
+.ledger header {
+  margin: 14px 0 8px;
+}
+.ledger dl {
+  margin: 14px 0;
+  background: #f4f7f2;
+  border-radius: 12px;
+  padding: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ledger dl div:last-child {
+  font-weight: 700;
+  border-top: 1px solid #ccdace;
+  margin-top: 6px;
+  padding-top: 6px;
+  color: #18583b;
+}
+.ledger label {
+  display: block;
+  flex: 1;
+  min-width: 125px;
+  margin: 10px 0;
+  font-size: 14px;
+}
+.ledger input,
+.ledger textarea {
+  display: block;
+  border: 1px solid #b6c5bc;
+  padding: 10px;
+  border-radius: 8px;
+  width: 100%;
+  margin-top: 4px;
+}
+.ledger button,
+.back-home {
+  display: inline-block;
+  background: #216341;
+  color: white;
+  border: 0;
+  border-radius: 9px;
+  padding: 11px 16px;
+  cursor: pointer;
+  margin: 6px 6px 6px 0;
+  font-weight: 600;
+  text-decoration: none;
+}
+.ledger .secondary,
+.back-home {
+  background: #e3efe5;
+  color: #174b30;
+}
+.ledger summary {
+  cursor: pointer;
+  color: #973910;
+  margin: 12px 0;
+}
+.ledger [role='alert'],
+.ledger [role='status'] {
+  background: #fff0d4;
+  padding: 14px;
+  border-radius: 10px;
+  margin: 12px 0;
+}
+.ledger [role='alert'] {
+  background: #ffe4e1;
+  position: sticky;
+  top: 8px;
+  z-index: 5;
+}
+.ledger .risk {
+  display: inline-block;
+  background: #deefde;
+  color: #14492d;
+  padding: 4px 12px;
+  border-radius: 12px;
+  margin-bottom: 10px;
+}
+.ledger .Urgent,
+.ledger .Reinspect {
+  background: #ffe1d8;
+  color: #91341c;
+}
+.ledger .Watch {
+  background: #fff0d4;
+  color: #805313;
+}
+.ledger progress {
+  width: 100%;
+  accent-color: #39794d;
+  margin: 12px 0;
+}
