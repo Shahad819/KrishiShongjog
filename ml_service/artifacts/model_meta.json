@@ -1,0 +1,22 @@
+{
+  "model_version": "gru-weather-v1.0",
+  "architecture": "PyTorch GRU(4->32) + CropMeta(5) -> DualHead(3-class, risk)",
+  "classes": [
+    "NORMAL",
+    "HOLD",
+    "HARVEST_EARLY"
+  ],
+  "data_source": "ERA5_PLUS_SYNTHETIC",
+  "era5_windows_loaded": 1448,
+  "total_samples": 5596,
+  "train_samples": 4476,
+  "val_samples": 1120,
+  "class_distribution": {
+    "NORMAL": 3460,
+    "HOLD": 1390,
+    "HARVEST_EARLY": 746
+  },
+  "val_accuracy": 0.892,
+  "val_risk_mae": 0.0399,
+  "trained_at": "2026-12-17T07:39:18.470904+00:00"
+}

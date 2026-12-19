@@ -6,6 +6,9 @@ import FarmerView from './views/FarmerView';
 import BasicPhone from './components/BasicPhone';
 import MarketplaceView from './views/MarketplaceView';
 import AuctionEngineView from './views/AuctionEngineView';
+import CartCheckoutView from './views/CartCheckoutView';
+import FinancialLedgerView from './views/FinancialLedgerView';
+import WeatherAdvisoryView from './views/WeatherAdvisoryView';
 
 import { BatchQueue, BatchDetail } from './views/BatchViews';
 
@@ -42,11 +45,13 @@ export default function App() {
           <Route path="/farmer" element={<FarmerView />} />
           <Route path="/basic-phone" element={<BasicPhone />} />
           <Route path="/market" element={<MarketplaceView />} />
+          <Route path="/cart" element={<CartCheckoutView />} />
           <Route path="/batches" element={<BatchQueue />} />
           <Route path="/batches/:id" element={<BatchDetail />} />
           <Route path="/pickup-map" element={<PlaceholderView title="OpenStreetMap Pickup Hub Selector" moduleCode="Mod 3.2" />} />
           <Route path="/auctions" element={<AuctionEngineView />} />
-          <Route path="/financial" element={<PlaceholderView title="MFS Escrow & Financial Ledger" moduleCode="Mod 3.3" />} />
+          <Route path="/financial" element={<FinancialLedgerView />} />
+          <Route path="/weather" element={<WeatherAdvisoryView />} />
         </Routes>
       </main>
     </BrowserRouter>

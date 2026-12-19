@@ -7,12 +7,15 @@ const cors = require('cors');
 const { Server } = require('socket.io');
 const marketRoutes = require('./routes/marketRoutes');
 const farmerRoutes = require('./routes/farmerRoutes');
+const weatherRoutes = require('./routes/weatherRoutes');
 const batchRoutes = require('./routes/batchRoutes');
 const auctionRoutes = require('./routes/auctionRoutes');
 
 const connectDB = require('./config/db');
 const CropListing = require('./models/CropListing');
 const errorHandler = require('./middlewares/errorHandler');
+
+const commerceRoutes = require('./routes/commerceRoutes');
 
 const app = express();
 const server = http.createServer(app);
@@ -49,14 +52,19 @@ app.use('/api/v1/market', marketRoutes);
 app.use('/api/v1/farmers', farmerRoutes);
 app.use('/api/v1/batches', batchRoutes);
 app.use('/api/v1/auctions', auctionRoutes);
+app.use('/api/v1/commerce', commerceRoutes);
+app.use('/api/v1/weather', weatherRoutes);
 app.use('/api', (_req, res) => res.status(404).json({ message: 'Unknown API route.' }));
 
 // Serve the built React app and deep links from one address on laptop and phone.
 const dist = path.join(__dirname, 'frontend', 'dist');
 app.use(express.static(dist));
-app.get(['/', '/market', '/farmer', '/basic-phone', '/pickup-map', '/auctions', '/financial', '/batches', '/batches/:id'], (_req, res) => {
-  res.sendFile(path.join(dist, 'index.html'));
-});
+app.get(
+  ['/', '/market', '/cart', '/weather', '/farmer', '/basic-phone', '/pickup-map', '/auctions', '/financial', '/batches', '/batches/:id'],
+  (_req, res) => {
+    res.sendFile(path.join(dist, 'index.html'));
+  }
+);
 app.use(errorHandler);
 
 io.on('connection', (socket) => {

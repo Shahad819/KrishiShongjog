@@ -1,13 +1,32 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import axios from 'axios';
-import { Search, Plus, TrendingDown, TrendingUp, CheckCircle2, MapPin, Package, Scale } from 'lucide-react';
+import {
+  Search,
+  Plus,
+  TrendingDown,
+  TrendingUp,
+  CheckCircle2,
+  MapPin,
+  Package,
+  Scale,
+  ShoppingCart,
+} from 'lucide-react';
 
 const API_BASE = '/api/v1/market';
+const COMMERCE_API = '/api/v1/commerce';
+const BUYER_STORAGE_KEY = 'krishi_active_buyer_id';
 
 export default function MarketplaceView() {
   const [listings, setListings] = useState([]);
   const [benchmarks, setBenchmarks] = useState([]);
   const [meta, setMeta] = useState({ crops: [], hubs: [], farmers: [], districts: [] });
+  const [buyers, setBuyers] = useState([]);
+  const [activeBuyerId, setActiveBuyerId] = useState(() => localStorage.getItem(BUYER_STORAGE_KEY) || '');
+  const [cartSummary, setCartSummary] = useState({ item_count: 0, subtotal_bdt: 0 });
+  const [cartQtys, setCartQtys] = useState({});
+  const [addingId, setAddingId] = useState(null);
+
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [showBenchmarks, setShowBenchmarks] = useState(true);
@@ -51,12 +70,23 @@ export default function MarketplaceView() {
     }
   };
 
+  const fetchCartSummary = async (buyerId) => {
+    if (!buyerId) return;
+    try {
+      const res = await axios.get(`${COMMERCE_API}/cart?buyerId=${buyerId}`);
+      setCartSummary(res.data.data || { item_count: 0, subtotal_bdt: 0 });
+    } catch {
+      setCartSummary({ item_count: 0, subtotal_bdt: 0 });
+    }
+  };
+
   useEffect(() => {
     Promise.all([
       axios.get(`${API_BASE}/benchmarks`),
       axios.get(`${API_BASE}/meta`),
+      axios.get(`${COMMERCE_API}/meta`),
     ])
-      .then(([bRes, mRes]) => {
+      .then(([bRes, mRes, cRes]) => {
         setBenchmarks(bRes.data.data || []);
         const m = mRes.data.data || { crops: [], hubs: [], farmers: [], districts: [] };
         setMeta(m);
@@ -66,16 +96,30 @@ export default function MarketplaceView() {
           cropId: m.crops[0]?._id || '',
           hubId: m.hubs[0]?._id || '',
         }));
+
+        const buyerList = cRes.data.data?.buyers || [];
+        setBuyers(buyerList);
+        const saved = localStorage.getItem(BUYER_STORAGE_KEY);
+        const validSaved = buyerList.find((b) => b._id === saved);
+        const chosen = validSaved?._id || buyerList[0]?._id || '';
+        setActiveBuyerId(chosen);
+        if (chosen) localStorage.setItem(BUYER_STORAGE_KEY, chosen);
       })
       .catch((err) => console.error('Failed to load market metadata:', err));
   }, []);
+
+  useEffect(() => {
+    if (activeBuyerId) {
+      localStorage.setItem(BUYER_STORAGE_KEY, activeBuyerId);
+      fetchCartSummary(activeBuyerId);
+    }
+  }, [activeBuyerId]);
 
   useEffect(() => {
     const timer = setTimeout(() => fetchListings(filters), 200);
     return () => clearTimeout(timer);
   }, [filters]);
 
-  // Live benchmark preview for the selected crop + grade in the creation form
   const activeFormBenchmark = benchmarks.find(
     (b) => b.crop?._id === form.cropId && b.grade === form.grade
   );
@@ -110,6 +154,35 @@ export default function MarketplaceView() {
     }
   };
 
+  const handleAddToCart = async (item) => {
+    if (!activeBuyerId) {
+      setRoutingNotice({ type: 'error', text: 'Select a buyer account before adding items to the cart.' });
+      return;
+    }
+    const qty = Number(cartQtys[item._id] ?? 10);
+    setAddingId(item._id);
+    setRoutingNotice(null);
+    try {
+      const res = await axios.post(`${COMMERCE_API}/cart/items`, {
+        buyerId: activeBuyerId,
+        listingId: item._id,
+        quantity_kg: qty,
+      });
+      setCartSummary(res.data.data);
+      setRoutingNotice({
+        type: 'success',
+        text: `Added ${qty} kg of ${item.crop?.name} to cart. Open Cart to checkout.`,
+      });
+    } catch (err) {
+      setRoutingNotice({
+        type: 'error',
+        text: err.response?.data?.message || 'Could not add item to cart.',
+      });
+    } finally {
+      setAddingId(null);
+    }
+  };
+
   const renderFairnessBadge = (bm) => {
     if (!bm || bm.fairness_tag === 'NO_BENCHMARK') {
       return <span className="badge badge-neutral">No DAM Benchmark</span>;
@@ -138,24 +211,52 @@ export default function MarketplaceView() {
   return (
     <div>
       {/* Header Row */}
-      <div className="section-header">
+      <div className="section-header" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
         <div>
           <h1 className="page-title">Retail Crop Marketplace &amp; DAM Benchmarks</h1>
           <p className="page-subtitle">
             Showing retail storefront lots only. Bulk lots at or above each crop&apos;s wholesale threshold route automatically to the Double Auction tab.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '0.6rem' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.6rem' }}>
+          <select
+            value={activeBuyerId}
+            onChange={(e) => setActiveBuyerId(e.target.value)}
+            title="Active Buyer for Cart"
+            style={{
+              padding: '0.5rem 0.65rem',
+              borderRadius: '6px',
+              border: '1px solid #cbd5e1',
+              fontSize: '0.9rem',
+              backgroundColor: '#ffffff',
+            }}
+          >
+            {buyers.map((b) => (
+              <option key={b._id} value={b._id}>
+                Buyer: {b.name}
+              </option>
+            ))}
+          </select>
+
+          <Link
+            to="/cart"
+            className="btn btn-primary"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', textDecoration: 'none' }}
+          >
+            <ShoppingCart size={16} />
+            Cart ({cartSummary.item_count}) • ৳{Number(cartSummary.subtotal_bdt || 0).toLocaleString()}
+          </Link>
+
           <button className="btn btn-outline" onClick={() => setShowBenchmarks((v) => !v)}>
             <Scale size={16} /> {showBenchmarks ? 'Hide Benchmarks' : 'Show Benchmarks'}
           </button>
-          <button className="btn btn-primary" onClick={() => setShowForm((v) => !v)}>
+          <button className="btn btn-outline" onClick={() => setShowForm((v) => !v)}>
             <Plus size={16} /> {showForm ? 'Close Form' : 'Post Crop Listing'}
           </button>
         </div>
       </div>
 
-      {/* Routing Feedback Banner */}
+      {/* Routing / Cart Feedback Banner */}
       {routingNotice && (
         <div
           style={{
@@ -281,7 +382,6 @@ export default function MarketplaceView() {
             </label>
           </div>
 
-          {/* Live DAM Benchmark Guidance */}
           <div className="guidance-box">
             {activeFormBenchmark ? (
               <span>
@@ -353,47 +453,102 @@ export default function MarketplaceView() {
         </div>
       ) : (
         <div className="listings-grid">
-          {listings.map((item) => (
-            <div key={item._id} className="card listing-card">
-              <div className="listing-top">
-                <div>
-                  <span className="listing-id">
-                    {item.listing_id} • {item.crop?.category} • {item.market_channel === 'SPLIT' ? 'SPLIT (RETAIL SHARE)' : 'RETAIL'}
-                  </span>
-                  <h3 className="listing-title">
-                    {item.crop?.name} <span className="bangla-name">{item.crop?.bangla_name}</span>
-                  </h3>
-                </div>
-                <span className="grade-badge">Grade {item.grade}</span>
-              </div>
+          {listings.map((item) => {
+            const liveRetailKg = Math.max(
+              0,
+              Math.min(Number(item.retail_qty_kg ?? item.available_kg ?? 0), Number(item.available_kg ?? 0))
+            );
+            const isOutOfStock = liveRetailKg <= 0;
 
-              <div className="price-row">
-                <div>
-                  <div className="asking-price">৳{item.asking_price_bdt.toFixed(2)} <span>/ {item.crop?.unit || 'kg'}</span></div>
-                  <div className="benchmark-sub">
-                    {item.benchmark?.benchmark_price_bdt
-                      ? `DAM Benchmark: ৳${item.benchmark.benchmark_price_bdt.toFixed(2)}/kg`
-                      : 'DAM Benchmark: N/A'}
+            return (
+              <div key={item._id} className="card listing-card">
+                <div className="listing-top">
+                  <div>
+                    <span className="listing-id">
+                      {item.listing_id} • {item.crop?.category} •{' '}
+                      {item.market_channel === 'SPLIT' ? 'SPLIT (RETAIL SHARE)' : 'RETAIL'}
+                    </span>
+                    <h3 className="listing-title">
+                      {item.crop?.name} <span className="bangla-name">{item.crop?.bangla_name}</span>
+                    </h3>
+                  </div>
+                  <span className="grade-badge">Grade {item.grade}</span>
+                </div>
+
+                <div className="price-row">
+                  <div>
+                    <div className="asking-price">
+                      ৳{item.asking_price_bdt.toFixed(2)} <span>/ {item.crop?.unit || 'kg'}</span>
+                    </div>
+                    <div className="benchmark-sub">
+                      {item.benchmark?.benchmark_price_bdt
+                        ? `DAM Benchmark: ৳${item.benchmark.benchmark_price_bdt.toFixed(2)}/kg`
+                        : 'DAM Benchmark: N/A'}
+                    </div>
+                  </div>
+                  {renderFairnessBadge(item.benchmark)}
+                </div>
+
+                <div className="listing-meta">
+                  <div>
+                    <Package size={15} /> Retail Available:{' '}
+                    <strong>{liveRetailKg.toLocaleString()} kg</strong>
+                    {item.market_channel === 'SPLIT'
+                      ? ` (${item.wholesale_qty_kg.toLocaleString()} kg in Wholesale Auction)`
+                      : ` (of ${item.quantity_kg.toLocaleString()} kg)`}
+                  </div>
+                  <div>
+                    <MapPin size={15} /> Hub: <strong>{item.hub?.name}</strong> ({item.hub?.district})
+                  </div>
+                  <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                    Farmer: {item.farmer?.name} ({item.farmer?.district}) • Harvested{' '}
+                    {new Date(item.harvest_date).toLocaleDateString()}
                   </div>
                 </div>
-                {renderFairnessBadge(item.benchmark)}
-              </div>
 
-              <div className="listing-meta">
-                <div>
-                  <Package size={15} /> Retail Available:{' '}
-                  <strong>{(item.retail_qty_kg ?? item.available_kg).toLocaleString()} kg</strong>
-                  {item.market_channel === 'SPLIT'
-                    ? ` (${item.wholesale_qty_kg.toLocaleString()} kg in Wholesale Auction)`
-                    : ` (of ${item.quantity_kg.toLocaleString()} kg)`}
-                </div>
-                <div><MapPin size={15} /> Hub: <strong>{item.hub?.name}</strong> ({item.hub?.district})</div>
-                <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                  Farmer: {item.farmer?.name} ({item.farmer?.district}) • Harvested {new Date(item.harvest_date).toLocaleDateString()}
+                {/* Add to Cart Controls */}
+                <div
+                  style={{
+                    marginTop: '0.85rem',
+                    paddingTop: '0.75rem',
+                    borderTop: '1px solid #e2e8f0',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                  }}
+                >
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    max={liveRetailKg || 1}
+                    disabled={isOutOfStock}
+                    value={cartQtys[item._id] ?? Math.min(10, liveRetailKg || 1)}
+                    onChange={(e) => setCartQtys({ ...cartQtys, [item._id]: e.target.value })}
+                    style={{
+                      width: '80px',
+                      padding: '0.45rem 0.55rem',
+                      borderRadius: '6px',
+                      border: '1px solid #cbd5e1',
+                      fontSize: '0.9rem',
+                    }}
+                    title="Quantity in kg"
+                  />
+                  <span style={{ fontSize: '0.85rem', color: '#475569' }}>kg</span>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={isOutOfStock || addingId === item._id}
+                    onClick={() => handleAddToCart(item)}
+                    style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                  >
+                    <ShoppingCart size={15} />
+                    {isOutOfStock ? 'Out of Stock' : addingId === item._id ? 'Adding...' : 'Add to Cart'}
+                  </button>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

@@ -9,7 +9,7 @@ counterSchema.statics.getNextId = async function (sequenceName, prefix, padLengt
   const counter = await this.findByIdAndUpdate(
     sequenceName,
     { $inc: { seq: 1 } },
-    { new: true, upsert: true }
+    { returnDocument: 'after', upsert: true }
   );
   return `${prefix}${String(counter.seq).padStart(padLength, '0')}`;
 };
