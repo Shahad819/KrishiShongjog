@@ -1,0 +1,11 @@
+const express = require('express');
+const router = express.Router();
+const { protect, allowRoles } = require('../middlewares/authMiddleware');
+const controller = require('../controllers/krishiBondhuPlannerController');
+router.use(protect, allowRoles('FARMER', 'ADMIN'));
+router.get('/crops', controller.getCrops);
+router.get('/market-history', controller.getMarketHistory);
+router.post('/profit', controller.calculateProfit);
+router.post('/inputs', controller.calculateInputs);
+router.get('/crop-opportunities', controller.getCropOpportunities);
+module.exports = router;
