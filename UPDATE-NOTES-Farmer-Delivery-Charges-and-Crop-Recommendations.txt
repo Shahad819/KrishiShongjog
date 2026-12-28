@@ -1,0 +1,30 @@
+ShashyaSetu update notes
+
+1. Shared Delivery cost allocation
+- Each purchase's allocated transport cost is proportional to its quantity in the truck.
+- The final allocation absorbs rounding cents so allocation totals equal the truck's transport cost.
+- Example: for a 4,800 kg truck costing BDT 12,000, a 600 kg purchase receives BDT 1,500 of allocated cost.
+
+2. Farmer delivery tracking
+- Added a Farmer Dashboard entry: My Delivery Tracking.
+- Farmers see deliveries connected to their own confirmed reservations and matched auction listings.
+- Each delivery shows the farmer's own attributable quantity and delivery charge, not the whole truck's cost.
+- Auction seller quantities are derived from saved auction batch trade records; demand-pool reservations are linked directly to their crop listing.
+
+3. What Should I Grow Next?
+- Removed Latest Benchmark and benchmark margin from this recommendation panel and its score.
+- Number of distinct historical buyers is a separate score and display factor.
+- Purchase history (quantity and transaction count) is a separate score and display factor.
+- Updated score weights (100 total): planting season 25, open buyer demand 15, demand-versus-listing balance 10, distinct historical buyers 25, purchase history 25.
+- The exact fallback explanation “Market history is insufficient for a historical price comparison.” is no longer displayed.
+- The separate Crop Profit Estimator and market-history functionality remain unchanged.
+
+4. Other project features
+- The archive is based on the latest complete project ZIP available in the user's Library: ShashyaSetu-Tracking-Purchase-History-Update.zip.
+- Existing project files/features in that archive were retained; only the related tracking, dashboard, recommendation and explanatory files were changed, plus this note.
+- The exact local m6.2 working folder was not uploaded, so local-only changes made after that archived ZIP may not be present.
+
+Validation
+- Node syntax checks passed for the changed backend JavaScript files.
+- Crop scoring smoke test passed.
+- Frontend production build was not run because frontend/node_modules was not present in the archive workspace.

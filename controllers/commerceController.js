@@ -38,10 +38,13 @@ async function evaluateListingRetailRules(listing) {
     (await MarketCollarConfig.findOne({ crop: cropId, grade: listing.grade, is_active: true }).lean()) ||
     (await MarketCollarConfig.findOne({ crop: cropId, grade: 'ALL', is_active: true }).lean());
 
-  const isRetailChannel = ['RETAIL', 'SPLIT'].includes(listing.market_channel);
-  const liveRetailKg = round3(
-    Math.max(0, Math.min(Number(listing.retail_qty_kg ?? 0), Number(listing.available_kg ?? 0)))
-  );
+  // RETAIL/SPLIT listings sell from their retail allocation. Wholesale listings can
+  // also be bought through the cart, from their remaining stock (retail cap still applies).
+  const isSellable = listing.market_channel !== 'REJECTED';
+  const stockKg = ['RETAIL', 'SPLIT'].includes(listing.market_channel)
+    ? Math.min(Number(listing.retail_qty_kg ?? 0), Number(listing.available_kg ?? 0))
+    : Number(listing.available_kg ?? 0);
+  const liveRetailKg = round3(Math.max(0, stockKg));
 
   // Respect both explicit retail_max_cap_kg and strict retail < wholesale_threshold_kg
   let retailCapKg = null;
@@ -54,13 +57,13 @@ async function evaluateListingRetailRules(listing) {
     if (caps.length) retailCapKg = Math.min(...caps);
   }
 
-  if (listing.status === 'SOLD_OUT' || !isRetailChannel || liveRetailKg <= 0) {
+  if (listing.status === 'SOLD_OUT' || !isSellable || liveRetailKg <= 0) {
     return {
       eligible: false,
       liveRetailKg: 0,
       retailCapKg,
       maxAllowedKg: 0,
-      reason: 'This listing is out of stock or not eligible for the retail marketplace.',
+      reason: 'This listing is out of stock or not available for sale.',
     };
   }
 
@@ -143,10 +146,10 @@ async function buildCartResponse(buyerId) {
 }
 
 // GET /api/v1/commerce/meta
-exports.getMeta = async (_req, res, next) => {
+exports.getMeta = async (req, res, next) => {
   try {
     const [buyers, hubs] = await Promise.all([
-      User.find({ role: 'BUYER' }).select('user_id name phone district').sort({ name: 1 }).lean(),
+      User.find({ _id: req.user._id, role: 'BUYER' }).select('user_id name phone district').lean(),
       Hub.find({ is_active: true }).select('hub_id name district address').sort({ name: 1 }).lean(),
     ]);
     res.json({ status: 'ok', data: { buyers, hubs, platform_fee_pct: DEFAULT_PLATFORM_FEE_PCT } });
@@ -158,7 +161,7 @@ exports.getMeta = async (_req, res, next) => {
 // GET /api/v1/commerce/cart?buyerId=...
 exports.getCart = async (req, res, next) => {
   try {
-    const { buyerId } = req.query;
+    const buyerId = String(req.user._id);
     if (!buyerId || !isValidId(buyerId)) {
       return res.status(400).json({ message: 'A valid buyerId query parameter is required.' });
     }
@@ -291,7 +294,7 @@ exports.updateCartItem = async (req, res, next) => {
 exports.removeCartItem = async (req, res, next) => {
   try {
     const { listingId } = req.params;
-    const { buyerId } = req.query;
+    const buyerId = String(req.user._id);
     if (!isValidId(buyerId) || !isValidId(listingId)) {
       return res.status(400).json({ message: 'Valid buyerId and listingId are required.' });
     }
@@ -312,7 +315,7 @@ exports.removeCartItem = async (req, res, next) => {
 // DELETE /api/v1/commerce/cart?buyerId=...
 exports.clearCart = async (req, res, next) => {
   try {
-    const { buyerId } = req.query;
+    const buyerId = String(req.user._id);
     if (!isValidId(buyerId)) {
       return res.status(400).json({ message: 'Valid buyerId is required.' });
     }
@@ -396,17 +399,17 @@ exports.checkout = async (req, res, next) => {
 
     for (const item of cart.items) {
       const qty = round3(item.quantity_kg);
+      const usesRetailPool = ['RETAIL', 'SPLIT'].includes(item.listing.market_channel);
+      const stockChange = usesRetailPool ? { retail_qty_kg: -qty, available_kg: -qty } : { available_kg: -qty };
       const updated = await CropListing.findOneAndUpdate(
         {
           _id: item.listing._id,
           status: { $ne: 'SOLD_OUT' },
-          market_channel: { $in: ['RETAIL', 'SPLIT'] },
-          retail_qty_kg: { $gte: qty },
+          market_channel: item.listing.market_channel,
           available_kg: { $gte: qty },
+          ...(usesRetailPool ? { retail_qty_kg: { $gte: qty } } : {}),
         },
-        {
-          $inc: { retail_qty_kg: -qty, available_kg: -qty },
-        },
+        { $inc: stockChange },
         { returnDocument: 'after' }
       );
 
@@ -414,7 +417,7 @@ exports.checkout = async (req, res, next) => {
         // Roll back previously deducted items
         for (const prev of deducted) {
           await CropListing.findByIdAndUpdate(prev.id, {
-            $inc: { retail_qty_kg: prev.qty, available_kg: prev.qty },
+            $inc: prev.restore,
             $set: { status: 'AVAILABLE' },
           });
         }
@@ -431,7 +434,8 @@ exports.checkout = async (req, res, next) => {
         await updated.save();
       }
 
-      deducted.push({ id: updated._id, qty });
+      const restore = Object.fromEntries(Object.entries(stockChange).map(([key, value]) => [key, -value]));
+      deducted.push({ id: updated._id, restore });
 
       const unitPrice = round2(item.listing.asking_price_bdt);
       const lineTotal = round2(qty * unitPrice);
@@ -532,7 +536,7 @@ exports.checkout = async (req, res, next) => {
     // Safety rollback if unexpected error occurred after stock deduction
     for (const prev of deducted) {
       await CropListing.findByIdAndUpdate(prev.id, {
-        $inc: { retail_qty_kg: prev.qty, available_kg: prev.qty },
+        $inc: prev.restore,
         $set: { status: 'AVAILABLE' },
       }).catch(() => {});
     }
@@ -719,6 +723,9 @@ exports.settleOrder = async (req, res, next) => {
       });
     }
 
+    if (!order.delivery_confirmed || !order.deliveredAt || (order.complaint && !order.complaint.resolvedAt)) {
+      return res.status(409).json({message:'Buyer OTP confirmation and resolution of any delivery dispute are required before settlement.'});
+    }
     // When unrefunded, netAmount === order_total_bdt
     const netAmount = round2(order.paid_amount_bdt - order.refunded_amount_bdt);
     const platformFeeBdt = round2(netAmount * (order.platform_fee_pct / 100));
@@ -754,8 +761,7 @@ exports.settleOrder = async (req, res, next) => {
     order.platform_fee_bdt = platformFeeBdt;
     order.farmer_payout_bdt = farmerPayoutBdt;
     order.settlement_status = 'SETTLED';
-    order.delivery_confirmed = true;
-    order.delivery_confirmed_at = new Date();
+
     order.settled_at = new Date();
     await order.save();
 

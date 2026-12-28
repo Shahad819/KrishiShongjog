@@ -1,7 +1,11 @@
 const mongoose = require('mongoose');
 
+const { DeliveryBatch } = require('./DeliveryBatch');
+
 const cropListingSchema = new mongoose.Schema(
   {
+    // The listing and its first signed inspection batch are inserted atomically.
+    initialBatch: { type: DeliveryBatch.schema, select: false },
     listing_id: { type: String, unique: true, required: true },
     farmer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     crop: { type: mongoose.Schema.Types.ObjectId, ref: 'Crop', required: true },
@@ -12,8 +16,6 @@ const cropListingSchema = new mongoose.Schema(
     asking_price_bdt: { type: Number, required: true },
     harvest_date: { type: Date, required: true },
     status: { type: String, enum: ['AVAILABLE', 'RESERVED', 'SOLD_OUT'], default: 'AVAILABLE' },
-
-    // Module 2: Dual-market routing, delivery window & auction observability
     delivery_window: { type: String, default: 'WINDOW-2026-W1', trim: true },
     market_channel: {
       type: String,

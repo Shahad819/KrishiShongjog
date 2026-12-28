@@ -49,6 +49,7 @@ const orderSchema = new mongoose.Schema(
       enum: ['PENDING', 'HELD', 'SETTLED'],
       default: 'PENDING',
     },
+    ...require('./handoverFields'),
     delivery_confirmed: { type: Boolean, default: false },
     delivery_confirmed_at: { type: Date, default: null },
     settled_at: { type: Date, default: null },

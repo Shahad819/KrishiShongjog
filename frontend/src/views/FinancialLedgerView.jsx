@@ -141,7 +141,7 @@ export default function FinancialLedgerView() {
         </div>
         <div style={{ display: 'flex', gap: '0.6rem' }}>
           <Link to="/market" style={secondaryBtnStyle}>Marketplace</Link>
-          <Link to="/cart" style={primaryBtnStyle}>Open Cart &amp; Checkout</Link>
+          <Link to="/receipts" style={primaryBtnStyle}>Handovers &amp; disputes</Link>
         </div>
       </div>
 
@@ -386,11 +386,11 @@ export default function FinancialLedgerView() {
                             </button>
                             <button
                               type="button"
-                              disabled={busy}
+                              disabled={busy || !o.deliveredAt || (o.complaint && !o.complaint.resolvedAt)}
                               onClick={() => handleSettle(o.order_id)}
                               style={primaryBtnStyle}
                             >
-                              Confirm Pickup &amp; Settle
+                              {o.complaint && !o.complaint.resolvedAt ? 'Dispute open' : o.deliveredAt ? 'Settle payout' : 'Awaiting buyer OTP'}
                             </button>
                           </>
                         )}

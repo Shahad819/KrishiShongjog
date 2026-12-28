@@ -38,13 +38,15 @@ function statusVariant(code) {
 function getEligibleQtyForChannel(listing, orderType) {
   if (listing.status === 'SOLD_OUT' || listing.market_channel === 'REJECTED') return 0;
   if (orderType === 'RETAIL') {
-    return Number(listing.retail_qty_kg || 0);
+    return Math.min(listing.available_kg,Number(listing.retail_qty_kg || 0));
   }
   if (!['PENDING', 'PARTIAL_FILL', 'UNMATCHED'].includes(listing.auction_status)) return 0;
-  return Number(listing.wholesale_qty_kg || 0);
+  return Math.min(listing.available_kg,Number(listing.wholesale_qty_kg || 0));
 }
 
 export default function AuctionEngineView() {
+  const account=JSON.parse(localStorage.getItem('shashyaSetuUser'));
+  const manager=['HUB_MANAGER','ADMIN'].includes(account.role);
   const [data, setData] = useState({
     configs: [],
     listings: [],
@@ -113,13 +115,13 @@ export default function AuctionEngineView() {
 
       setOfferForm((prev) => ({
         ...prev,
-        farmer_id: prev.farmer_id || refs.farmers?.[0]?.user_id || '',
+        farmer_id: account.role==='FARMER'?account.user_id:prev.farmer_id || refs.farmers?.[0]?.user_id || '',
         crop_id: prev.crop_id || defaultCropId,
         hub_id: prev.hub_id || defaultHubId,
       }));
       setOrderForm((prev) => ({
         ...prev,
-        buyer_id: prev.buyer_id || refs.buyers?.[0]?.user_id || '',
+        buyer_id: account.role==='BUYER'?account.user_id:prev.buyer_id || refs.buyers?.[0]?.user_id || '',
         crop_id: prev.crop_id || defaultCropId,
         hub_id: prev.hub_id || defaultHubId,
       }));
@@ -430,11 +432,11 @@ export default function AuctionEngineView() {
 
           <button
             type="button"
-            disabled={busy}
+            disabled={busy||!manager}
             onClick={handleRunClearing}
             style={primaryBtnStyle}
           >
-            {busy ? 'Clearing...' : 'Execute Clearing Batch'}
+            {busy ? 'Clearing...' : manager?'Execute Clearing Batch':'Hub clears approved lots'}
           </button>
         </div>
       </div>
@@ -577,12 +579,12 @@ export default function AuctionEngineView() {
                             <span style={badgeStyle(statusVariant(p.route_type))}>{p.route_type}</span>
                           </td>
                           <td style={tdStyle}>
-                            ৳{p.b_min_bdt} / <strong>৳{p.p_ref_bdt}</strong> / ৳{p.f_max_bdt}
+                            BDT {p.b_min_bdt} / <strong>BDT {p.p_ref_bdt}</strong> / BDT {p.f_max_bdt}
                           </td>
                           <td style={tdStyle}>
                             {p.clearing_price_bdt != null ? (
                               <strong style={{ color: '#15803d', fontSize: '1rem' }}>
-                                ৳{p.clearing_price_bdt}/kg
+                                BDT {p.clearing_price_bdt}/kg
                               </strong>
                             ) : (
                               '—'
@@ -640,23 +642,23 @@ export default function AuctionEngineView() {
                           <td style={tdStyle}>
                             {t.farmer_name} (<code>{t.listing_id}</code>)
                             <div style={{ fontSize: '0.8rem', color: '#475569' }}>
-                              Floor: ৳{t.farmer_floor_bdt}/kg {t.is_partial_offer ? '• Partial' : ''}
+                              Floor: BDT {t.farmer_floor_bdt}/kg {t.is_partial_offer ? '• Partial' : ''}
                             </div>
                           </td>
                           <td style={tdStyle}>
                             {t.buyer_name} (<code>{t.order_id}</code>)
                             <div style={{ fontSize: '0.8rem', color: '#475569' }}>
-                              Ceiling: ৳{t.buyer_ceiling_bdt}/kg {t.is_partial_bid ? '• Partial' : ''}
+                              Ceiling: BDT {t.buyer_ceiling_bdt}/kg {t.is_partial_bid ? '• Partial' : ''}
                             </div>
                           </td>
                           <td style={tdStyle}>
                             <strong>{t.matched_kg} kg</strong>
                           </td>
                           <td style={tdStyle}>
-                            <strong style={{ color: '#15803d' }}>৳{t.clearing_price_bdt}/kg</strong>
+                            <strong style={{ color: '#15803d' }}>BDT {t.clearing_price_bdt}/kg</strong>
                           </td>
                           <td style={tdStyle}>
-                            <strong>৳{t.total_value_bdt.toLocaleString()}</strong>
+                            <strong>BDT {t.total_value_bdt.toLocaleString()}</strong>
                             <div>
                               <span style={badgeStyle('purple')}>ESCROW_STUB (Mod 3.3)</span>
                             </div>
@@ -724,8 +726,8 @@ export default function AuctionEngineView() {
                           {o.requested_kg} kg / <strong>{o.filled_kg} kg</strong> / {o.unfilled_kg} kg
                         </td>
                         <td style={tdStyle}>
-                          ৳{o.limit_price_bdt} vs{' '}
-                          {o.clearing_price_bdt != null ? `৳${o.clearing_price_bdt}` : '—'}
+                          BDT {o.limit_price_bdt} vs{' '}
+                          {o.clearing_price_bdt != null ? `BDT ${o.clearing_price_bdt}` : '—'}
                         </td>
                         <td style={tdStyle}>
                           <span style={badgeStyle(statusVariant(o.outcome_status))}>
@@ -757,7 +759,7 @@ export default function AuctionEngineView() {
               <label style={labelStyle}>
                 Farmer
                 <select
-                  value={offerForm.farmer_id}
+                  disabled={account.role!=='ADMIN'} value={offerForm.farmer_id}
                   onChange={(e) => setOfferForm({ ...offerForm, farmer_id: e.target.value })}
                   style={inputStyle}
                   required
@@ -780,7 +782,7 @@ export default function AuctionEngineView() {
                 >
                   {data.references.crops.map((c) => (
                     <option key={c.crop_id} value={c.crop_id}>
-                      {c.name} ({c.bangla_name})
+                      {c.name}
                     </option>
                   ))}
                 </select>
@@ -854,7 +856,7 @@ export default function AuctionEngineView() {
               </label>
             </div>
 
-            <button type="submit" disabled={busy} style={{ ...primaryBtnStyle, marginTop: '1rem' }}>
+            <button type="submit" disabled={busy||!['ADMIN','FARMER'].includes(account.role)} style={{ ...primaryBtnStyle, marginTop: '1rem' }}>
               Validate Collar &amp; Route Listing
             </button>
           </form>
@@ -877,7 +879,7 @@ export default function AuctionEngineView() {
                 {data.listings.map((l) => (
                   <tr key={l.listing_id}>
                     <td style={tdStyle}>
-                      <code>{l.listing_id}</code>
+                      <code>{l.listing_id}</code> · {l.hubReview}
                       <div style={{ fontSize: '0.78rem', color: '#64748b' }}>{l.delivery_window}</div>
                     </td>
                     <td style={tdStyle}>
@@ -889,7 +891,7 @@ export default function AuctionEngineView() {
                     <td style={tdStyle}>
                       {l.crop?.name} (G-{l.grade})
                     </td>
-                    <td style={tdStyle}>৳{l.asking_price_bdt}/kg</td>
+                    <td style={tdStyle}>BDT {l.asking_price_bdt}/kg</td>
                     <td style={tdStyle}>
                       <span style={badgeStyle(statusVariant(l.market_channel))}>{l.market_channel}</span>
                       <div style={{ fontSize: '0.8rem', marginTop: '3px' }}>
@@ -900,7 +902,7 @@ export default function AuctionEngineView() {
                       <span style={badgeStyle(statusVariant(l.auction_status))}>{l.auction_status}</span>
                       {l.cleared_price_bdt != null && (
                         <div style={{ fontSize: '0.8rem', color: '#15803d', fontWeight: 600 }}>
-                          P*: ৳{l.cleared_price_bdt}/kg
+                          P*: BDT {l.cleared_price_bdt}/kg
                         </div>
                       )}
                     </td>
@@ -972,8 +974,8 @@ export default function AuctionEngineView() {
                         Origin Hub: <strong>{pool.hub_name}</strong> ({pool.hub_district})
                       </div>
                       <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0.2rem' }}>
-                        {pool.delivery_window} • {pool.offer_count} offer(s) • Ask: ৳{pool.min_ask}
-                        {pool.max_ask !== pool.min_ask ? `–৳${pool.max_ask}` : ''}/kg
+                        {pool.delivery_window} • {pool.offer_count} offer(s) • Ask: BDT {pool.min_ask}
+                        {pool.max_ask !== pool.min_ask ? `–BDT ${pool.max_ask}` : ''}/kg
                       </div>
                     </button>
                   );
@@ -988,7 +990,7 @@ export default function AuctionEngineView() {
               <label style={labelStyle}>
                 Buyer
                 <select
-                  value={orderForm.buyer_id}
+                  disabled={account.role!=='ADMIN'} value={orderForm.buyer_id}
                   onChange={(e) => setOrderForm({ ...orderForm, buyer_id: e.target.value })}
                   style={inputStyle}
                   required
@@ -1140,7 +1142,7 @@ export default function AuctionEngineView() {
               {activeOrderConfig && (
                 <span>
                   {' '}
-                  • <strong>Rules:</strong> Min Bid (B_min) ৳{activeOrderConfig.b_min_bdt}/kg •{' '}
+                  • <strong>Rules:</strong> Min Bid (B_min) BDT {activeOrderConfig.b_min_bdt}/kg •{' '}
                   {orderForm.order_type === 'WHOLESALE'
                     ? `MOQ >= ${activeOrderConfig.wholesale_threshold_kg} kg`
                     : `Retail < ${activeOrderConfig.wholesale_threshold_kg} kg${
@@ -1152,7 +1154,7 @@ export default function AuctionEngineView() {
               )}
             </div>
 
-            <button type="submit" disabled={busy} style={{ ...primaryBtnStyle, marginTop: '1rem' }}>
+            <button type="submit" disabled={busy||!['ADMIN','BUYER'].includes(account.role)} style={{ ...primaryBtnStyle, marginTop: '1rem' }}>
               Validate Lot/Collar &amp; Submit Order
             </button>
           </form>
@@ -1202,10 +1204,10 @@ export default function AuctionEngineView() {
                       {o.quantity_kg} / <strong>{o.filled_kg}</strong> / {o.remaining_kg} kg
                     </td>
                     <td style={tdStyle}>
-                      ৳{o.bid_price_bdt}/kg
+                      BDT {o.bid_price_bdt}/kg
                       {o.clearing_price_bdt != null && (
                         <div style={{ fontSize: '0.8rem', color: '#15803d', fontWeight: 600 }}>
-                          P*: ৳{o.clearing_price_bdt}/kg
+                          P*: BDT {o.clearing_price_bdt}/kg
                         </div>
                       )}
                     </td>
@@ -1230,9 +1232,9 @@ export default function AuctionEngineView() {
           <form onSubmit={handleConfigSubmit} className="card">
             <h3 style={{ marginTop: 0 }}>Configure Per-Crop Thresholds &amp; Price Collars</h3>
             <p style={{ marginTop: 0, color: '#475569', fontSize: '0.9rem' }}>
-              Live Preview Collar Band: <strong>B_min = ৳{computedPreviewBMin}/kg</strong> •{' '}
-              <strong>P_ref = ৳{Number(cfgForm.p_ref_bdt || 0).toFixed(2)}/kg</strong> •{' '}
-              <strong>F_max = ৳{computedPreviewFMax}/kg</strong>
+              Live Preview Collar Band: <strong>B_min = BDT {computedPreviewBMin}/kg</strong> •{' '}
+              <strong>P_ref = BDT {Number(cfgForm.p_ref_bdt || 0).toFixed(2)}/kg</strong> •{' '}
+              <strong>F_max = BDT {computedPreviewFMax}/kg</strong>
             </p>
 
             <div style={formGridStyle}>
@@ -1384,7 +1386,7 @@ export default function AuctionEngineView() {
               </label>
             </div>
 
-            <button type="submit" disabled={busy} style={{ ...primaryBtnStyle, marginTop: '1rem' }}>
+            <button type="submit" disabled={busy||!['ADMIN','HUB_MANAGER'].includes(account.role)} style={{ ...primaryBtnStyle, marginTop: '1rem' }}>
               Save Collar Configuration &amp; Re-Route Open Listings
             </button>
           </form>
@@ -1420,11 +1422,11 @@ export default function AuctionEngineView() {
                         Split: {c.allow_split_routing ? `${c.retail_split_ratio_pct}% retail` : 'Off'}
                       </div>
                     </td>
-                    <td style={tdStyle}>৳{c.b_min_bdt}/kg (-{c.beta_pct}%)</td>
+                    <td style={tdStyle}>BDT {c.b_min_bdt}/kg (-{c.beta_pct}%)</td>
                     <td style={tdStyle}>
-                      <strong>৳{c.p_ref_bdt}/kg</strong>
+                      <strong>BDT {c.p_ref_bdt}/kg</strong>
                     </td>
-                    <td style={tdStyle}>৳{c.f_max_bdt}/kg (+{c.alpha_pct}%)</td>
+                    <td style={tdStyle}>BDT {c.f_max_bdt}/kg (+{c.alpha_pct}%)</td>
                     <td style={tdStyle}>
                       <button
                         type="button"

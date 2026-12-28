@@ -3,12 +3,12 @@ import { Link } from 'react-router-dom';
 import axios from 'axios';
 
 const API = '/api/v1/commerce';
-const BUYER_STORAGE_KEY = 'krishi_active_buyer_id';
+const BUYER_STORAGE_KEY = 'shashya_active_buyer_id';
 
 export default function CartCheckoutView() {
   const [buyers, setBuyers] = useState([]);
   const [hubs, setHubs] = useState([]);
-  const [buyerId, setBuyerId] = useState(() => localStorage.getItem(BUYER_STORAGE_KEY) || '');
+  const [buyerId, setBuyerId] = useState(() => { try { return JSON.parse(localStorage.getItem('shashyaSetuUser') || 'null')?._id || ''; } catch { return ''; } });
   const [cart, setCart] = useState({ items: [], item_count: 0, total_kg: 0, subtotal_bdt: 0, estimated_fee_bdt: 0, platform_fee_pct: 2 });
   const [qtyDrafts, setQtyDrafts] = useState({});
   const [loading, setLoading] = useState(true);
@@ -59,8 +59,8 @@ export default function CartCheckoutView() {
         setBuyers(bList);
         setHubs(hList);
 
-        const saved = localStorage.getItem(BUYER_STORAGE_KEY);
-        const match = bList.find((b) => b._id === saved) || bList[0];
+        const signedIn = JSON.parse(localStorage.getItem('shashyaSetuUser') || 'null');
+        const match = bList.find((b) => b._id === signedIn?._id);
         if (match) {
           setBuyerId(match._id);
           localStorage.setItem(BUYER_STORAGE_KEY, match._id);
@@ -174,19 +174,9 @@ export default function CartCheckoutView() {
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center' }}>
-          <select
-            value={buyerId}
-            onChange={(e) => setBuyerId(e.target.value)}
-            style={inputStyle}
-          >
-            {buyers.map((b) => (
-              <option key={b._id} value={b._id}>
-                Buyer: {b.name} ({b.district})
-              </option>
-            ))}
-          </select>
+          <span style={{fontSize:'0.9rem',color:'#475569'}}>Signed in as: <strong>{buyers.find(b => b._id === buyerId)?.name || 'Buyer'}</strong></span>
           <Link to="/market" style={secondaryBtnStyle}>← Back to Marketplace</Link>
-          <Link to="/financial" style={secondaryBtnStyle}>Payments &amp; Ledger →</Link>
+          <Link to="/receipts" style={secondaryBtnStyle}>My deliveries →</Link>
         </div>
       </div>
 
@@ -227,8 +217,8 @@ export default function CartCheckoutView() {
             <div><strong>Provider Ref:</strong> <code>{confirmation.transaction?.provider_ref}</code></div>
           </div>
           <div style={{ marginTop: '0.9rem' }}>
-            <Link to="/financial" style={primaryBtnStyle}>
-              Manage Payment, Refund &amp; Settlement in Ledger →
+            <Link to="/receipts" style={primaryBtnStyle}>
+              Confirm delivery or report a problem →
             </Link>
           </div>
         </div>

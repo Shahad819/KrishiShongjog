@@ -38,7 +38,7 @@ exports.getAuctionOverview = async (req, res, next) => {
   try {
     const [configs, listings, orders, audits, escrowStubs, crops, hubs, users] = await Promise.all([
       MarketCollarConfig.find().populate('crop').sort({ createdAt: 1 }).lean(),
-      CropListing.find()
+      CropListing.find().select('+initialBatch')
         .populate('farmer', 'user_id name district')
         .populate('crop', 'crop_id name bangla_name category')
         .populate('hub', 'hub_id name district address available_capacity_kg total_capacity_kg')
@@ -60,7 +60,7 @@ exports.getAuctionOverview = async (req, res, next) => {
 
     res.json({
       configs,
-      listings,
+      listings:await require('../services/marketVisibility').visibleListings(listings),
       orders,
       audits,
       escrowStubs,
@@ -192,6 +192,8 @@ exports.upsertCollarConfig = async (req, res, next) => {
           { quantity_kg: item.available_kg, asking_price_bdt: item.asking_price_bdt },
           cfg
         );
+        if(!cfg)continue;
+        item.status=routing.valid?'AVAILABLE':'RESERVED';
         item.market_channel = routing.market_channel;
         item.wholesale_qty_kg = routing.wholesale_qty_kg;
         item.retail_qty_kg = routing.retail_qty_kg;
@@ -231,12 +233,12 @@ exports.submitRoutedFarmerListing = async (req, res, next) => {
     } = req.body;
 
     const [farmer, crop, hub] = await Promise.all([
-      User.findOne({ user_id: farmer_id }),
+      User.findOne({ user_id: req.user.role==='ADMIN'?String(farmer_id):req.user.user_id }),
       Crop.findOne({ crop_id }),
       Hub.findOne({ hub_id }),
     ]);
 
-    if (!farmer) return res.status(404).json({ message: `Farmer "${farmer_id}" not found.` });
+    if (farmer?.role!=='FARMER') return res.status(404).json({ message: `Farmer "${farmer_id}" not found.` });
     if (!crop) return res.status(404).json({ message: `Crop "${crop_id}" not found.` });
     if (!hub) return res.status(404).json({ message: `Hub "${hub_id}" not found.` });
 
@@ -250,7 +252,7 @@ exports.submitRoutedFarmerListing = async (req, res, next) => {
     );
 
     const listing_id = await Counter.getNextId('listing', 'LIST-');
-    const listing = await CropListing.create({
+    const listing = new CropListing({
       listing_id,
       farmer: farmer._id,
       crop: crop._id,
@@ -270,6 +272,9 @@ exports.submitRoutedFarmerListing = async (req, res, next) => {
       reason_explanation: routing.explanation,
     });
 
+    listing.initialBatch = require('../services/deliveries').makeReceipt(listing_id+'.1',
+      {_id:listing._id, listing_id, grade, farmer,crop,hub},listing.quantity_kg);
+    await listing.save();
     const populated = await CropListing.findById(listing._id)
       .populate('farmer', 'user_id name district')
       .populate('crop', 'crop_id name bangla_name category')
@@ -306,7 +311,7 @@ exports.submitBuyerOrder = async (req, res, next) => {
     } = req.body;
 
     const [buyer, crop, destHub, originHub] = await Promise.all([
-      User.findOne({ user_id: buyer_id }),
+      User.findOne({ user_id: req.user.role==='ADMIN'?String(buyer_id):req.user.user_id }),
       Crop.findOne({ crop_id }),
       Hub.findOne({ hub_id }),
       preferred_origin_hub_id && preferred_origin_hub_id !== 'ANY'
@@ -314,7 +319,7 @@ exports.submitBuyerOrder = async (req, res, next) => {
         : Promise.resolve(null),
     ]);
 
-    if (!buyer) return res.status(404).json({ message: `Buyer "${buyer_id}" not found.` });
+    if (buyer?.role!=='BUYER') return res.status(404).json({ message: `Buyer "${buyer_id}" not found.` });
     if (!crop) return res.status(404).json({ message: `Crop "${crop_id}" not found.` });
     if (!destHub) return res.status(404).json({ message: `Destination Hub "${hub_id}" not found.` });
     if (preferred_origin_hub_id && preferred_origin_hub_id !== 'ANY' && !originHub) {
@@ -392,13 +397,13 @@ exports.runClearingBatch = async (req, res, next) => {
     const windowFilter =
       delivery_window && delivery_window !== 'ALL' ? { delivery_window } : {};
 
-    const [rawListings, rawOrders] = await Promise.all([
+    const [candidates, rawOrders] = await Promise.all([
       CropListing.find({
         ...windowFilter,
         status: { $in: ['AVAILABLE', 'RESERVED'] },
         available_kg: { $gt: 0 },
         auction_status: { $in: ['PENDING', 'PARTIAL_FILL', 'UNMATCHED', 'REJECTED_COLLAR', 'RETAIL_POOL'] },
-      })
+      }).select('+initialBatch')
         .populate('farmer', 'user_id name')
         .populate('crop', 'crop_id name')
         .populate('hub', 'hub_id name address available_capacity_kg')
@@ -415,6 +420,8 @@ exports.runClearingBatch = async (req, res, next) => {
         .lean(),
     ]);
 
+    const rawListings = (await require('../services/marketVisibility').visibleListings(candidates))
+      .filter(l=>findConfigFor(configsMap,l.crop._id,l.grade));
     const pureOffers = rawListings.map((l) => {
       const cropObjectId = String(l.crop._id);
       const cfg = findConfigFor(configsMap, cropObjectId, l.grade);
@@ -500,10 +507,7 @@ exports.runClearingBatch = async (req, res, next) => {
       });
     }
 
-    const savedAudit = await AuctionBatchAudit.create({
-      ...auditResult,
-      triggered_by,
-    });
+
 
     const matchedByListing = new Map();
     const matchedByOrder = new Map();
@@ -567,7 +571,9 @@ exports.runClearingBatch = async (req, res, next) => {
       const outcome = outcomeMap.get(`FARMER_OFFER::${doc.listing_id}`);
       const filledNow = matchedByListing.get(doc.listing_id) || 0;
 
+      if (routing.valid && doc.available_kg>0)doc.status='AVAILABLE';
       if (!routing.valid) {
+        doc.status = 'RESERVED';
         doc.market_channel = 'REJECTED';
         doc.wholesale_qty_kg = 0;
         doc.retail_qty_kg = 0;
@@ -630,6 +636,7 @@ exports.runClearingBatch = async (req, res, next) => {
       }
     }
 
+    const savedAudit = await AuctionBatchAudit.create({...auditResult,triggered_by});
     req.app.get('io')?.emit('auction:updated', { type: 'BATCH_CLEARED', batch_id: batchId });
 
     res.status(201).json({

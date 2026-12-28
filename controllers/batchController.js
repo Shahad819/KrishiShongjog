@@ -1,16 +1,29 @@
+const CropListing = require('../models/CropListing');
 const { DeliveryBatch, grades, decisions } = require('../models/DeliveryBatch');
 const { verifyHistory, receiptDigest, entryDigest, headSeal } = require('../services/history');
 const demoManager = require('../services/demoManager');
 
 async function load(req, res) {
-  const batch = await DeliveryBatch.findById(req.params.id).lean();
+  const id = req.params.id;
+  const batch = id.endsWith('.1')
+    ? (await CropListing.findOne({ listing_id: id.slice(0, -2), 'initialBatch._id': id }, { initialBatch: 1 }).lean())?.initialBatch
+    : await DeliveryBatch.findById(id).lean();
   if (!batch) res.status(404).json({ message: 'Delivery not found.' });
   return batch;
 }
 exports.list = async (_req, res) => {
-  const rows = await DeliveryBatch.find().sort({ receivedAt: -1, _id: 1 }).lean();
+  const [deliveries, listings] = await Promise.all([
+    DeliveryBatch.find({}, { cropName: 1, hubName: 1, farmerName: 1, listingId: 1, quantityKg: 1, receivedAt: 1, inspections: { $slice: -1 } }).lean(),
+    CropListing.find({ 'initialBatch._id': { $exists: true } }, {
+      'initialBatch._id': 1, 'initialBatch.cropName': 1, 'initialBatch.hubName': 1,
+      'initialBatch.farmerName': 1, 'initialBatch.listingId': 1, 'initialBatch.quantityKg': 1,
+      'initialBatch.receivedAt': 1, 'initialBatch.inspections': { $slice: -1 },
+    }).lean(),
+  ]);
+  const rows = deliveries.concat(listings.map(row => row.initialBatch))
+    .sort((a, b) => b.receivedAt - a.receivedAt || a._id.localeCompare(b._id));
   res.json(rows.map(b => ({
-    id: b._id, crop: b.cropName, hub: b.hubName, farmer: b.farmerName,
+    id: b._id, listingId: b.listingId, crop: b.cropName, hub: b.hubName, farmer: b.farmerName,
     quantityKg: b.quantityKg, status: b.inspections.at(-1)?.decision || 'Awaiting inspection',
   })));
 };
@@ -50,11 +63,22 @@ async function append(req, res, correction) {
     manager: manager._id, managerId: manager.user_id, managerName: manager.name, inspectedAt: new Date() };
   entry.digest = entryDigest(previous?.digest || receiptDigest(batch), count + 1, entry);
   // The receipt seal acts as the version. Only one writer can advance that version.
-  const updated = await DeliveryBatch.findOneAndUpdate(
-    { _id: batch._id, seal: batch.seal },
-    { $push: { inspections: entry }, $set: { seal: headSeal(batch._id, count + 1, entry.digest) } },
-    { returnDocument: 'after', runValidators: true },
-  ).lean();
+  const seal = headSeal(batch._id, count + 1, entry.digest);
+  const options = { returnDocument: 'after', runValidators: true };
+  let updated;
+  if (batch._id.endsWith('.1')) {
+    const listing = await CropListing.findOneAndUpdate(
+      { listing_id: batch.listingId, 'initialBatch._id': batch._id, 'initialBatch.seal': batch.seal },
+      { $push: { 'initialBatch.inspections': entry }, $set: { 'initialBatch.seal': seal } },
+      { ...options, projection: { initialBatch: 1 } },
+    ).lean();
+    updated = listing?.initialBatch;
+  } else {
+    updated = await DeliveryBatch.findOneAndUpdate(
+      { _id: batch._id, seal: batch.seal },
+      { $push: { inspections: entry }, $set: { seal } }, options,
+    ).lean();
+  }
   if (!updated) return res.status(409).json({ message: 'Another tab saved first. Reload the batch.' });
   res.status(201).json(updated);
 }

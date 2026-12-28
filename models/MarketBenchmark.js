@@ -6,7 +6,8 @@ const marketBenchmarkSchema = new mongoose.Schema(
     crop: { type: mongoose.Schema.Types.ObjectId, ref: 'Crop', required: true },
     grade: { type: String, enum: ['A', 'B', 'C'], required: true },
     benchmark_price_bdt: { type: Number, required: true },
-    source: { type: String, default: 'DAM Daily Market Report' },
+    publishedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    source: { type: String, trim: true, maxlength: 160 },
     recorded_date: { type: Date, default: Date.now },
   },
   { timestamps: true }

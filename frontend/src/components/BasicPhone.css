@@ -9,6 +9,7 @@
 }
 
 .nokia-phone {
+  box-sizing: border-box;
   width: 290px;
   padding: 22px 20px 25px;
   border: 5px solid #30343b;
@@ -26,17 +27,49 @@
   margin-bottom: 18px;
 }
 
+/* Fixed-size phone display */
 .phone-screen {
-  min-height: 245px;
-  padding: 12px;
+  box-sizing: border-box;
+  height: 270px;
+  min-height: 270px;
+  max-height: 270px;
+  padding: 8px 10px;
   border: 7px solid #343b3b;
   border-radius: 9px;
   background: #c6d6ad;
   color: #172517;
   font-family: 'Courier New', monospace;
   font-size: 13px;
+  overflow: hidden;
   overflow-wrap: anywhere;
   box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.25);
+  display: flex;
+  flex-direction: column;
+}
+
+/* Only this area scrolls */
+.phone-screen-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0 3px 8px;
+  scrollbar-width: thin;
+  scrollbar-color: #526747 #dce8c9;
+  overscroll-behavior: contain;
+}
+
+.phone-screen-content::-webkit-scrollbar {
+  width: 7px;
+}
+
+.phone-screen-content::-webkit-scrollbar-track {
+  background: #dce8c9;
+}
+
+.phone-screen-content::-webkit-scrollbar-thumb {
+  background: #526747;
+  border-radius: 5px;
 }
 
 .phone-screen h3 {
@@ -65,6 +98,39 @@
   font-size: 18px;
   font-weight: bold;
   letter-spacing: 2px;
+}
+
+/* Always-visible scroll controls */
+.screen-scroll-controls {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  height: 30px;
+  border-top: 1px solid #829276;
+  background: #c6d6ad;
+}
+
+.screen-scroll-controls button {
+  width: 35px;
+  height: 25px;
+  border: 1px solid #526747;
+  border-radius: 5px;
+  background: #e0e9d2;
+  color: #172517;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.screen-scroll-controls button:active {
+  background: #a9bd91;
+}
+
+.screen-scroll-controls span {
+  font-size: 9px;
+  font-weight: bold;
+  letter-spacing: 1px;
 }
 
 .screen-hint {
@@ -128,4 +194,16 @@
   display: block;
   margin: 15px auto 0;
   min-width: 90px;
+}
+.menu-number-input {
+  width: 85%;
+  padding: 8px;
+  margin: 10px auto;
+  display: block;
+  text-align: center;
+  font-size: 18px;
+  border: 2px solid #333;
+  border-radius: 4px;
+  background: #e5f0d5;
+  color: #111;
 }

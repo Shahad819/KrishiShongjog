@@ -12,6 +12,13 @@ async function demoManager(req) {
       if (!localNames.has(origin.hostname) || origin.host !== req.headers.host) return null;
     } catch { return null; }
   }
+  if (process.env.REQUIRE_MANAGER_LOGIN === 'true') {
+    try {
+      const token = req.headers.authorization?.split(' ')[1];
+      const {id} = require('jsonwebtoken').verify(token,process.env.JWT_SECRET);
+      return await User.findOne({_id:id, role:{$in:['ADMIN','HUB_MANAGER']}}).select('name user_id').lean();
+    } catch { return null; }
+  }
   return User.findOne({ user_id: 'DEMO-MINA', role: 'HUB_MANAGER' }).select('name user_id').lean();
 }
 module.exports = demoManager;

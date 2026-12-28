@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import BenchmarkEditor from '../components/BenchmarkEditor';
 import QRCode from 'qrcode';
 import './batches.css';
 
 const api = '/api/v1/batches';
 const dateText = value => new Date(value).toLocaleString();
 async function request(url, options) {
-  const response = await fetch(url, options);
+  const token=JSON.parse(localStorage.getItem('shashyaSetuUser')||'null')?.token;
+  const response = await fetch(url, {...options,headers:{...options?.headers,...(token?{Authorization:'Bearer '+token}:{})}});
   const data = await response.json();
   if (!response.ok) throw new Error(data.message || 'Could not complete the request.');
   return data;
@@ -25,20 +27,31 @@ export function BatchQueue() {
   const [filter, setFilter] = useState('All deliveries');
   useEffect(() => {
     const controller = new AbortController();
-    request(api, { signal: controller.signal }).then(setRows)
-      .catch(err => { if (!controller.signal.aborted) setError(err.message); });
-    return () => controller.abort();
+    let timer;
+    async function refreshQueue() {
+      try {
+        const fresh = await request(api, { signal: controller.signal });
+        if (!controller.signal.aborted) { setRows(fresh); setError(''); }
+      } catch (err) {
+        if (!controller.signal.aborted) setError(err.message);
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(refreshQueue, 3000);
+      }
+    }
+    refreshQueue();
+    return () => { controller.abort(); clearTimeout(timer); };
   }, []);
   const visible = rows?.filter(row => filter === 'All deliveries' || row.status === filter);
   return <section className="batch-area">
     <header className="section-header">
-      <div><h1 className="page-title">Incoming batches</h1><p className="page-subtitle">Select a physical delivery to inspect its crop or review its history.</p></div>
+      <div><h1 className="page-title">Incoming batches</h1><p className="page-subtitle">New crop listings appear here automatically. Select a batch to grade it or review its history.</p></div>
       <label className="form-field">Inspection status
         <select value={filter} onChange={e => setFilter(e.target.value)}>
           {['All deliveries', 'Awaiting inspection', 'Approved', 'Rejected'].map(value => <option key={value}>{value}</option>)}
         </select>
       </label>
     </header>
+    <BenchmarkEditor />
     {error && <LoadError message={error} />}
     {!rows && !error && <p role="status">Loading deliveries…</p>}
     {visible?.length === 0 && <p className="card">No deliveries match this view.</p>}
@@ -46,7 +59,7 @@ export function BatchQueue() {
       <Link key={row.id} to={'/batches/' + encodeURIComponent(row.id)} className="card delivery-link">
         <div className="batch-row"><strong>{row.id}</strong><Status value={row.status} /></div>
         <h2>{row.crop} · {row.quantityKg} kg</h2>
-        <p>{row.farmer} · {row.hub}</p>
+        <p>{row.farmer} · {row.hub}</p><p>Listing {row.listingId}</p>
       </Link>)}</div>
   </section>;
 }
@@ -119,9 +132,9 @@ function Delivery({ id }) {
           <h2>Delivery details</h2>
           <dl className="facts">
             <dt>Farmer</dt><dd>{batch.farmerName}</dd><dt>Crop</dt><dd>{batch.cropName}</dd>
-            <dt>Hub</dt><dd>{batch.hubName}</dd><dt>Delivered</dt><dd>{batch.quantityKg} kg</dd>
+            <dt>Hub</dt><dd>{batch.hubName}</dd><dt>{id.endsWith('.1') ? 'Listed quantity' : 'Delivered'}</dt><dd>{batch.quantityKg} kg</dd>
             <dt>Marketplace listing</dt><dd>{batch.listingId}</dd>
-            <dt>Advertised grade at arrival</dt><dd>{batch.advertisedGrade}</dd>
+            <dt>Advertised grade</dt><dd>{batch.advertisedGrade}</dd>
             <dt>Latest observed grade</dt><dd>{current?.grade || 'Awaiting inspection'}</dd>
           </dl>
         </section>
@@ -143,6 +156,7 @@ function Delivery({ id }) {
             <label className="form-field">{current ? 'Correction reason (required)' : 'Inspection note (optional)'}
               <textarea rows="2" maxLength={500} required={Boolean(current)} value={note} onChange={e => setNote(e.target.value)} />
             </label>
+            <p>Rejecting a batch permanently removes listing {batch.listingId} from the marketplace. Its inspection history stays available here.</p>
             <div className="batch-actions">
               <button type="submit" value="Approved" className="btn btn-primary">{current ? 'Save as approved' : 'Approve batch'}</button>
               <button type="submit" value="Rejected" className="btn reject">{current ? 'Save as rejected' : 'Reject batch'}</button>
@@ -155,7 +169,7 @@ function Delivery({ id }) {
         <div className="batch-row"><h2>Delivery history</h2><button className="btn btn-outline" disabled={busy} onClick={verify}>Verify history</button></div>
         {check && <p className={check.valid ? 'verified' : 'alert-error'} role="status">{check.message}</p>}
         <ol className="timeline">
-          <li><strong>Delivery received</strong><p>{dateText(batch.receivedAt)} · {batch.hubName}</p></li>
+          <li><strong>{id.endsWith('.1') ? 'Listing submitted for inspection' : 'Delivery received'}</strong><p>{dateText(batch.receivedAt)} · {batch.hubName}</p></li>
           {batch.inspections.map((entry, index) => <li key={index}>
             <strong>{entry.kind} {index + 1} · {entry.decision} · Grade {entry.grade}</strong>
             <p>{dateText(entry.inspectedAt)} · {entry.managerName} ({entry.managerId})</p>

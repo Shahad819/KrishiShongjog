@@ -10,7 +10,17 @@
     "dev": "nodemon server.js",
     "start": "node server.js",
     "seed": "node seed.js",
-    "test": "jest"   
+    "test": "node --test tests/*.test.js",
+    "setup": "node scripts/setup.js",
+    "receive": "node scripts/receive.js",
+    "build": "npm --prefix frontend run build",
+    "seed:catalog": "node seedCatalog.js",
+    "setup:fresh": "node scripts/setup.js --fresh",
+    "db:check": "node scripts/check-db.js",
+    "demo": "node seed.js && node scripts/demo.js",
+    "first-run": "npm ci && npm --prefix frontend ci && node scripts/demo-env.js && npm run db:check && node scripts/ensure-model.js --optional && npm run demo && npm run build && npm start",
+    "model:check": "node scripts/check-model.js",
+    "model:fetch": "node scripts/ensure-model.js"
   },
   "keywords": [],
   "author": "",
@@ -20,7 +30,11 @@
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.1",
+    "node-edge-tts": "^1.2.12",
+    "onnxruntime-node": "1.22.0",
+    "sharp": "0.34.5",
     "socket.io": "^4.8.4"
   },
   "devDependencies": {

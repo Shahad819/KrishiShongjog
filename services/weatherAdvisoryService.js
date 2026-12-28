@@ -43,6 +43,15 @@ function resolveCropProfile(crop) {
   return { ...DEFAULT_PROFILE };
 }
 
+function isAdvisoryPoolEligible(advisory) {
+  if (!advisory) return false;
+  return (
+    Boolean(advisory.popup_required) ||
+    advisory.recommendation === 'HARVEST_EARLY' ||
+    Number(advisory.risk_score) >= Number(advisory.risk_threshold)
+  );
+}
+
 function formatLocalHour(date, timezone = 'Asia/Dhaka') {
   try {
     const formatted = new Intl.DateTimeFormat('sv-SE', {
@@ -242,7 +251,7 @@ async function getHarvestRecommendation({ sequence24x4, cropProfile, cropName = 
       throw new Error(`ML service HTTP ${res.status}`);
     }
     const data = await res.json();
-    if (!['NORMAL', 'HOLD', 'HARVEST_EARLY'].includes(data.recommendation) || typeof data.risk_score !== 'number') {
+    if (!['NORMAL', 'HOLD', 'HARVEST_EARLY'].includes(data.recommendation) || !Number.isFinite(data.risk_score)) {
       throw new Error('Malformed ML service response.');
     }
 
@@ -291,4 +300,5 @@ module.exports = {
   evaluatePopupNeed,
   getHarvestRecommendation,
   checkMlServiceHealth,
+  isAdvisoryPoolEligible,
 };
