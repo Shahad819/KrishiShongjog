@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import {
   MapPin,
@@ -39,6 +39,7 @@ const fields = {
   vehicles: ['name', 'capacity', 'base', 'rate', 'speed'],
   quotes: ['market', 'crop', 'grade', 'price', 'source', 'supply', 'demand', 'k'],
   rules: ['factor', 'minutes'],
+  trip: ['village', 'crop', 'grade', 'kg', 'date', 'time'],
   plan: ['village', 'crop', 'grade', 'kg', 'date', 'time', 'margin'],
   report: ['market', 'crop', 'grade', 'date', 'kg', 'price'],
 };
@@ -121,6 +122,7 @@ function Inputs({ group, d, v, set }) {
                 required
                 type={type}
                 step={type === 'number' ? 'any' : undefined}
+                min={group === 'trip' ? (k === 'date' ? d.today : k === 'kg' ? 0.01 : undefined) : undefined}
                 max={group === 'report' && k === 'date' ? d.today : undefined}
                 value={v[k] ?? ''}
                 onChange={(e) =>
@@ -389,7 +391,197 @@ function Reports({ d, save, admin }) {
     </>
   );
 }
-function Planner({ d, admin, save }) {
+function VisitPlans({ d, save }) {
+  return (
+    <section className="hs-panel">
+      <h2>My visit plans</h2>
+      {!d.visits.length && <p>Find a Haat and confirm a visit to see it here.</p>}
+      {d.visits.map((v) => (
+        <div className="hs-line" key={v._id}>
+          <div>
+            <b>{market(d, v.market)} · {v.date}</b>
+            <p>{v.crop} · Grade {v.grade} · {amount(v.kg)} kg · {v.status}</p>
+          </div>
+          {v.status !== 'Cancelled' && (
+            <button className="warn" onClick={() => save('/cancel/' + v._id, {})}>Cancel visit</button>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function MarketScene() {
+  return (
+    <svg viewBox="0 0 185 120" aria-hidden="true">
+<circle cx="130" cy="51" r="34" fill="#f5c968"/>
+<path d="M0 105Q60 44 100 72T185 58V120H0" fill="#45845b"/>
+<path d="M0 108Q120 102 185 62V120H0" fill="#88ac65"/>
+<path d="M185 86Q115 74 0 119H85L185 100" fill="#c0cc73"/>
+<path d="M185 98L91 120H121L185 105M0 120Q98 89 185 90Q93 93 23 120" fill="#edd080"/>
+<path d="M57 87V67H98V87" fill="#ffd87b"/><path d="M49 68L61 54H92L104 68M109 68L121 54H152L164 68" fill="#dc7947"/>
+<path d="M117 87V67H155V87" fill="#e9a65c"/>
+<path d="M63 75H92V87H63M123 75H149V87H123" fill="#184838"/>
+<path d="M50 68h54M109 68h55" stroke="#ffe7aa" strokeWidth="4" strokeDasharray="7 6"/>
+<path d="M95 26q5 -2 7 4q4 -6 9 -5m32 8q5 -2 7 4q3 -5 8 -4" stroke="#f9e7ac" strokeWidth="1.9" fill="none"/>
+</svg>
+  );
+}
+
+function FarmerPlanner({ d, save }) {
+  const initial = () => ({
+    village: d.villages.find((v) => v.name === d.home)?.id || d.villages[0]?.id || '',
+    crop: d.crops.includes('Red Tomato') ? 'Red Tomato' : (d.crops[0] || ''),
+    grade: 'A', kg: 100, date: saturday(d.today), time: '08:00',
+    // Use the highest positive net with actual visit records and no simulated arrivals.
+    margin: 0, extra: 0,
+  });
+  const [trip, setTrip] = useState(initial);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('Confirmed');
+  const output = useRef(null);
+  const pick = result?.rows.find((r) => r.id === result.pick);
+  const second = result?.rows[1];
+  const previous = d.visits.find((v) => v.date === trip.date && v.crop === trip.crop &&
+    v.grade === trip.grade && v.status !== 'Cancelled');
+  const saved = previous && previous.market === pick?.id && previous.kg === trip.kg &&
+    previous.status === status;
+
+  function change(next) {
+    setTrip(next);
+    setResult(null);
+    setError('');
+    setStatus('Confirmed');
+  }
+  async function search(e) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setResult(null);
+    setError('');
+    try {
+      const { data } = await axios.post(api + '/plan', trip);
+      setResult(data);
+    } catch (e) {
+      setError(err(e));
+    } finally {
+      setBusy(false);
+      if (window.matchMedia('(max-width: 1040px)').matches) {
+        requestAnimationFrame(() => output.current?.scrollIntoView({ block: 'nearest' }));
+      }
+    }
+  }
+  async function confirm() {
+    if (!pick || saved || busy) return;
+    setBusy(true);
+    try {
+      await save('/visit', { ...trip, status, market: pick.id });
+    } finally {
+      setBusy(false);
+    }
+  }
+  let message = 'Try another date or an earlier departure to allow enough time to sell.';
+  if (trip.kg > Math.max(...d.vehicles.map((v) => v.capacity))) message = 'No vehicle can carry this load. Try a smaller quantity.';
+  else if (result?.rows.length) message = 'Estimated costs meet or exceed the sale amount. Try another load or market day.';
+  else if (result?.skipped.some((r) => r.reason === 'Price expired or unavailable')) message = 'No recent price is available. Ask the hub to update the market quotes.';
+  else if (result?.skipped.some((r) => r.reason === 'No matching crop and grade')) message = 'Check the crop, grade and trading day. A matching price quote is required.';
+
+  return (
+    <div className="hs-search">
+      <form onSubmit={search} className="hs-panel hs-trip">
+        <fieldset disabled={busy}>
+          <div className="hs-line top">
+            <h2>Your trip</h2>
+            <button type="button" className="light" onClick={() => change(initial())}>Reset</button>
+          </div>
+          <Inputs group="trip" d={d} v={trip} set={change} />
+          <div className="hs-loads">
+            <strong>Try a load</strong>
+            {[100, 1000, 2500].map((kg) => (
+              <button type="button" key={kg} aria-pressed={trip.kg === kg}
+                onClick={() => change({ ...trip, kg })}>{amount(kg)} kg</button>
+            ))}
+          </div>
+          <button className="hs-action" type="submit">
+            Find best Haat <ArrowRight size={18} aria-hidden="true" />
+          </button>
+          {d.listings.length > 0 && (
+            <details className="hs-fill">
+              <summary>Use an available listing</summary>
+              <label>Fill crop, grade and quantity
+                <select value="" onChange={(e) => {
+                  const l = d.listings.find((x) => x.id === e.target.value);
+                  if (l) change({ ...trip, crop: l.crop, kg: l.kg, grade: l.grade });
+                }}>
+                  <option value="">Choose a listing</option>
+                  {d.listings.map((l) => <option key={l.id} value={l.id}>{l.crop} · Grade {l.grade} · {amount(l.kg)} kg · {l.id}</option>)}
+                </select>
+              </label>
+            </details>
+          )}
+        </fieldset>
+      </form>
+      <section ref={output} className="hs-panel hs-answer" aria-live="polite" aria-busy={busy}>
+        {!pick ? (
+          <div className="hs-wait">
+            <MarketScene />
+            <h2>{error ? 'Could not search' : result ? 'No suitable Haat' : busy ? 'Checking markets…' : 'Where should I sell?'}</h2>
+            <p>{error || (result ? message : 'Select Find best Haat to see your estimated earnings after transport, commission and fees.')}</p>
+          </div>
+        ) : (
+          <>
+            <div className="hs-banner">
+              <MarketScene />
+              <small>SUGGESTED HAAT</small>
+              <h2>{pick.name}</h2>
+              <strong>{money(pick.net)}</strong>
+              <p>Estimated take-home amount</p>
+            </div>
+            <div className="hs-info">
+              <p>{amount(trip.kg)} kg · {trip.crop} · Grade {trip.grade} · {days[new Date(trip.date).getUTCDay()]} {trip.date}</p>
+              <div className="hs-facts">
+                <span>Vehicle<b>{pick.vehicle}</b></span>
+                <span>Distance<b>{pick.km} km</b></span>
+                <span>Arrival<b>{time(pick.arrival)}</b></span>
+              </div>
+              <p>Estimated price of <b>{money(pick.predicted)}/kg</b>.{' '}
+                {!second ? 'Only this Haat fits your trip.' : pick.net === second.net
+                  ? 'This Haat ties for the highest net earnings.'
+                  : 'You could take home ' + money(pick.net - second.net) + ' more than at the next best market.'}
+              </p>
+              <details>
+                <summary>How was this calculated?</summary>
+                <dl>
+                  {[['Gross sale',pick.gross],['Transport',-pick.transport],['Commission',-pick.commission],
+                    ['Market fee',-pick.fee],['Estimated net',pick.net]].map(([k,n]) =>
+                    <div key={k}><dt>{k}</dt><dd>{money(n)}</dd></div>)}
+                </dl>
+                <p>Expected supply is {amount(pick.supply)} kg, including your load and {amount(pick.incoming)} kg from other visits. Demand is {amount(pick.demand)} kg.</p>
+                <p>{pick.cut ? 'Oversupply lowers the reference price by ' + pick.cut + '%.' : 'The reference price applies.'} The estimate assumes the full load sells and excludes production costs.</p>
+              </details>
+              <details>
+                <summary>Visit status · {status}</summary>
+                <label>Visit status
+                  <select value={status} onChange={(e) => setStatus(e.target.value)} disabled={busy}>
+                    <option>Confirmed</option><option>Tentative</option><option>Departed</option>
+                  </select>
+                </label>
+              </details>
+              {previous && !saved && <p>Saving replaces your {market(d, previous.market)} visit for this crop, grade and date.</p>}
+              <button className="hs-action" type="button" disabled={busy || saved} onClick={confirm}>
+                {saved ? 'Visit saved' : previous ? 'Update visit' : status === 'Confirmed' ? 'Confirm visit' : 'Save visit'}
+              </button>
+            </div>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function AdminPreview({ d }) {
   const initial = () => ({
     village: d.villages.find((v) => v.name === d.home)?.id || d.villages[0].id,
     crop: 'Diamond Potato',
@@ -401,10 +593,13 @@ function Planner({ d, admin, save }) {
     target: d.markets[0].id,
     extra: 0,
   });
-  const [v, set] = useState(initial),
+  const [v, setDraft] = useState(initial),
     [result, update] = useState(null),
-    [error, warn] = useState(''),
-    [status, choose] = useState('Confirmed');
+    [error, warn] = useState('');
+  function set(next) {
+    update(null);
+    setDraft(next);
+  }
   useEffect(() => {
     let active = true;
     const run = async () => {
@@ -421,7 +616,6 @@ function Planner({ d, admin, save }) {
         }
       }
     };
-    update(null);
     const t = setTimeout(run, 160),
       timer = setInterval(run, 15000);
     return () => {
@@ -440,25 +634,6 @@ function Planner({ d, admin, save }) {
             Saturday demo
           </button>
         </div>
-        {!admin && d.listings.length > 0 && (
-          <label>
-            Fill from an available listing
-            <select
-              value=""
-              onChange={(e) => {
-                const l = d.listings.find((a) => a.id === e.target.value);
-                if (l) set({ ...v, crop: l.crop, kg: l.kg, grade: l.grade });
-              }}
-            >
-              <option value="">Use manual values or choose a listing</option>
-              {d.listings.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.id} · {l.crop} {l.grade} · {l.kg} kg
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
         <Inputs group="plan" {...{ d, v, set }} />
         <p>
           Choose the nearest positive offer within the threshold of the highest estimated earnings. Use
@@ -588,14 +763,6 @@ function Planner({ d, admin, save }) {
                     </div>
                   ))}
                 </dl>
-                {!admin && (
-                  <button
-                    disabled={!!v.extra || r.net <= 0 || v.date < d.today}
-                    onClick={() => save('/visit', { ...v, status, market: r.id })}
-                  >
-                    Plan this visit
-                  </button>
-                )}
               </article>
             ))}
           </div>
@@ -604,33 +771,6 @@ function Planner({ d, admin, save }) {
               {x.name} · {x.reason}
             </p>
           ))}
-          {!admin && (
-            <section className="hs-panel">
-              <h3>My visit plans</h3>
-              <p>
-                Choose a status, then select Plan this visit on a market above. Saving replaces your plan
-                for that day, crop and grade. Reset simulations before saving.
-              </p>
-              <label>
-                Visit status
-                <select value={status} onChange={(e) => choose(e.target.value)}>
-                  <option>Tentative</option>
-                  <option>Confirmed</option>
-                  <option>Departed</option>
-                </select>
-              </label>
-              {d.visits.map((a) => (
-                <div className="hs-line" key={a._id}>
-                  {a.date} · {market(d, a.market)} · {a.crop} {a.grade} · {a.kg} kg · {a.status}
-                  {a.status !== 'Cancelled' && (
-                    <button className="warn" onClick={() => save('/cancel/' + a._id, {})}>
-                      Cancel visit
-                    </button>
-                  )}
-                </div>
-              ))}
-            </section>
-          )}
           <details className="hs-panel">
             <summary>How the estimate works</summary>
             <p>
@@ -663,42 +803,45 @@ export default function Haat() {
   const [d, set] = useState(null),
     [tab, select] = useState('plan'),
     [msg, say] = useState('');
-  async function load() {
-    try {
-      set((await axios.get(api)).data);
-    } catch (e) {
-      say(err(e));
-    }
+  function load(signal) {
+    return axios.get(api, { signal }).then(({ data }) => {
+      set(data);
+      say('');
+      return true;
+    }).catch((e) => {
+      if (!axios.isCancel(e)) say(err(e));
+      return false;
+    });
   }
   useEffect(() => {
-    load();
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
   }, []);
   async function save(path, body) {
     try {
       await axios.post(api + path, body);
-      await load();
-      say('Saved successfully.');
+      const refreshed = await load();
+      say(refreshed ? 'Saved successfully.' : 'Saved. Reload the page to see the latest records.');
       return true;
     } catch (e) {
       say(err(e));
       return false;
     }
   }
-  const tabs = {
-    plan: admin ? 'Market preview' : 'Trip planner',
-    ...(admin ? names : {}),
-    report: admin ? 'Review sales' : 'Report sale',
-  };
+  const tabs = admin
+    ? { plan: 'Market preview', ...names, report: 'Review sales' }
+    : { plan: 'Trip planner' };
   const icons = [ChartNoAxesCombined, MapPin, Store, Truck, ChartNoAxesCombined, CalendarDays, Store];
   return (
-    <main className="hs">
+    <main className="hs" translate="no">
       <header className="hs-line top">
         <div>
           <small>SHASHYASETU BD / {admin ? 'ADMIN' : 'FARMER'}</small>
           <h1>HaatSathi</h1>
-          <p>Compare markets by what you take home. Demo locations, rates and price projections.</p>
+          <p>Find the best market for your load using estimated prices and travel costs.</p>
         </div>
-        <button
+        {(admin || tab !== 'plan') && <button
           className="light"
           onClick={() => {
             say('');
@@ -706,7 +849,7 @@ export default function Haat() {
           }}
         >
           <RefreshCw size={15} /> Refresh
-        </button>
+        </button>}
       </header>
       <nav>
         {Object.entries(tabs).map(([key, title], i) => {
@@ -726,14 +869,18 @@ export default function Haat() {
           );
         })}
       </nav>
-      {msg && (
+      {d && msg && (
         <div role="status" onClick={() => say('')}>
           {msg} ×
         </div>
       )}
+      {!d && !msg && <p>Loading HaatSathi…</p>}
+      {!d && msg && <div role="alert">{msg} <button type="button" onClick={() => load()}>Retry</button></div>}
       {d &&
         (tab === 'plan' ? (
-          <Planner {...{ d, admin, save }} />
+          admin ? <AdminPreview d={d} /> : <FarmerPlanner d={d} save={save} />
+        ) : tab === 'visits' ? (
+          <VisitPlans d={d} save={save} />
         ) : tab === 'report' ? (
           <Reports {...{ d, admin, save }} />
         ) : (

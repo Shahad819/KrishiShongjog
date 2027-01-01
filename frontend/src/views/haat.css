@@ -200,3 +200,58 @@
     padding: 15px;
   }
 }
+
+/* Farmer trip search. Keep every selector local to HaatSathi. */
+.hs:has(.hs-search) { margin-top:0; }
+.hs:has(.hs-search) nav { margin:12px 0 16px; }
+.hs-search { display:grid; grid-template-columns:1fr 1fr; gap:20px; align-items:start; }
+.hs-search .hs-panel { margin:0; }
+.hs-search .hs-trip fieldset { display:block; min-width:0; }
+.hs-search .hs-fields { grid-template-columns:repeat(2,minmax(0,1fr)); gap:13px 14px; margin:16px 0; }
+.hs-search .hs-fields :is(input:not([type=checkbox]),select) { max-width:100%; min-height:44px; margin-bottom:0; background:#fafcf9; font-weight:500; font-size:14px; }
+.hs-search .hs-trip .light { padding:7px 13px; font-size:13px; margin:0; }
+.hs-loads { display:flex; gap:7px; align-items:center; flex-wrap:wrap; font-size:13px; }
+.hs-loads button { background:white; color:#205844; border:1px solid #b6cec2; padding:7px 11px; margin:0; }
+.hs-loads button[aria-pressed=true] { background:#e3f4db; border-color:#3b9259; }
+.hs-search .hs-action { width:100%; justify-content:center; margin:14px 0 0; min-height:45px; }
+.hs-search .hs-answer { padding:0; overflow:hidden; scroll-margin-top:15px; }
+.hs-wait { text-align:center; padding:0 0 25px; }
+.hs-wait svg { width:100%; height:190px; background:#104b3e; margin-bottom:20px; display:block; }
+.hs-wait p { margin:5px auto; max-width:360px; padding:0 16px; }
+.hs-banner { color:white; background:#104b3e; padding:19px 22px; position:relative; isolation:isolate; overflow:hidden; }
+.hs-banner svg { position:absolute; width:34%; bottom:0; right:0; z-index:-1; }
+.hs-banner small { color:#f3dc92; letter-spacing:1.6px; }
+.hs-banner h2 { font:700 clamp(26px,2.65vw,37px)/1.1 Georgia,serif; margin:4px 0 15px; }
+.hs-banner strong { font-size:clamp(20px,2vw,29px); font-variant-numeric:tabular-nums; }
+.hs-banner p { color:#e1eee8; margin:0; font-size:13px; }
+.hs-info { padding:12px 22px 18px; }
+.hs-info .hs-facts { display:grid; grid-template-columns:repeat(3,1fr); padding:8px 0 12px; border-bottom:1px solid #dde6dc; margin-bottom:10px; }
+.hs-facts span { color:#567367; font-size:13px; }
+.hs-facts span+span { border-left:1px solid #dde6dc; padding-left:12px; }
+.hs-facts b { display:block; color:#153d33; font-size:16px; }
+.hs-search summary { cursor:pointer; color:#126248; font-weight:650; font-size:13px; padding:6px 0 2px; }
+.hs-search .hs-fill { margin-top:8px; }
+.hs-search :focus-visible { outline:3px solid #d8952f; outline-offset:2px; }
+@media(max-width:1040px) {
+ .hs-search { grid-template-columns:minmax(0,1fr); }
+ .hs-search .hs-banner svg { max-width:165px; }
+ .hs-search .hs-wait svg { height:115px; }
+}
+@media(max-width:520px) {
+ .hs-search .hs-fields { gap:10px 8px; }
+ .hs-search .hs-fields :is(input:not([type=checkbox]),select) { padding:5px; font-size:13px; }
+ .hs-loads { gap:5px; font-size:12px; }
+ .hs-loads button { padding:7px; }
+ .hs .hs-banner, .hs .hs-info { padding:14px; }
+ .hs:has(.hs-search) nav button { font-size:12px; padding:9px 7px; margin-right:3px; gap:4px; }
+ .hs-facts b { font-size:14px; }
+}
+
+/* Keep the language control clear of the planner, including on phones. */
+@media(min-width:621px) {
+  .shashya-shell:has(.hs) .topbar-right { margin-right:85px; }
+}
+@media(max-width:620px) {
+  #root:has(.hs) .language-toggle { position:absolute; top:10px; right:88px; font-size:11px; padding:5px 9px; }
+  .shashya-shell:has(.hs) .shashya-brand { font-size:14px; letter-spacing:-.5px; }
+}
