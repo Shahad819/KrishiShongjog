@@ -4,6 +4,8 @@ const Audit = require('../models/AuctionBatchAudit');
 const Order = require('../models/BuyerOrder');
 const Pool = require('../models/BuyerDemandPool');
 const { visibleListings } = require('./marketVisibility');
+const { DeliveryBatch } = require('../models/DeliveryBatch');
+const { verifyHistory } = require('./history');
 
 function check(ok, message, statusCode = 400) {
   if (!ok) throw Object.assign(new Error(message), { statusCode });
@@ -38,7 +40,8 @@ async function agreements() {
     if (l?.farmer && buyer && kg > 0 && rate > 0)
       result.push({
         source,
-        listingId: l.listing_id, grade:l.grade,
+        listingId: l.listing_id,
+        grade: l.grade,
         farmer: l.farmer._id,
         farmerName: l.farmer.name,
         buyer,
@@ -48,8 +51,7 @@ async function agreements() {
       });
   }
   for (const r of reservations) {
-    if (r.demand_pool?.status !== 'PRICE_LOCKED' && (r.demand_pool || r.status !== 'CONFIRMED'))
-      continue;
+    if (r.demand_pool?.status !== 'PRICE_LOCKED' && (r.demand_pool || r.status !== 'CONFIRMED')) continue;
     add(
       approved.find((l) => String(l._id) === String(r.listing)),
       r.reservation_id,
@@ -90,12 +92,13 @@ function freshness(l, locked, now = Date.now()) {
             ? 'Watch'
             : 'Fresh';
   const discount = status === 'Urgent' ? 20 : status === 'Watch' ? 10 : 0;
-  const canOffer = !locked && l.hubReview === 'Approved' && discount > 0;
+  const canOffer = l.hubReview === 'Approved' && !locked && discount > 0;
   return {
     listingId: l.listing_id,
     crop: l.crop.name,
     hub: l.hub.name,
     kg: l.available_kg,
+    grade: l.grade,
     age,
     days,
     left,
@@ -107,34 +110,74 @@ function freshness(l, locked, now = Date.now()) {
     suggested: canOffer ? Math.round(l.asking_price_bdt * (100 - discount)) / 100 : null,
   };
 }
+// Marketplace visibility is independent of quality review in this team version.
+// For a listing-wide offer, every linked delivery must have a verified approval.
+async function reviewedStock(rows) {
+  const deliveries = await DeliveryBatch.find({ listing: { $in: rows.map(l => l._id) } }).lean();
+  const byListing = new Map();
+  for (const batch of deliveries) {
+    const key = String(batch.listing);
+    if (!byListing.has(key)) byListing.set(key, []);
+    byListing.get(key).push(batch);
+  }
+  return rows.map(l => {
+    const batches = [...(byListing.get(String(l._id)) || [])];
+    if (l.initialBatch) batches.push(l.initialBatch);
+    const decisions = batches.map(batch =>
+      verifyHistory(batch).valid ? batch.inspections.at(-1)?.decision : 'Unverified'
+    );
+    const hubReview = decisions.includes('Unverified') ? 'Unverified'
+      : decisions.includes('Rejected') ? 'Rejected'
+      : decisions.length && decisions.every(d => d === 'Approved') ? 'Approved' : 'Pending';
+    return { ...l, hubReview };
+  });
+}
+
 async function monitor() {
-  const [rows, locks, bids] = await Promise.all([
-    Listing.find({ available_kg: { $gt: 0 }, status: 'AVAILABLE' })
+  const [rows, locks, reservations, bids] = await Promise.all([
+    Listing.find({ available_kg: { $gt: 0 }, status: 'AVAILABLE', market_channel: { $ne: 'REJECTED' } })
       .select('+initialBatch')
       .populate('crop hub')
       .lean(),
     Pool.distinct('listing', { status: 'PRICE_LOCKED' }),
+    Reservation.distinct('listing', { status: 'CONFIRMED' }),
     Order.find({ remaining_kg: { $gt: 0 }, status: { $in: ['VALIDATED', 'PARTIAL_FILL', 'UNMATCHED'] } })
       .populate('buyer')
       .lean(),
   ]);
-  return (await visibleListings(rows))
+  const poolLocks = new Set(locks.map(String));
+  const commitments = new Set(reservations.map(String));
+  return (await reviewedStock(rows))
     .map((l) => {
-      const info = freshness(
-        l,
-        locks.some((id) => String(id) === String(l._id)),
-      );
+      const lockReason = poolLocks.has(String(l._id))
+        ? 'Locked demand pool.'
+        : commitments.has(String(l._id))
+          ? 'Confirmed reservation.'
+          : l.cleared_price_bdt > 0
+            ? 'Cleared auction.'
+            : '';
+      const info = freshness(l, Boolean(lockReason));
+      info.lockReason = lockReason;
       if (info.suggested)
         info.buyers = bids
           .filter(
             (b) =>
+              b.buyer &&
               String(b.crop) === String(l.crop._id) &&
               b.grade === l.grade &&
               b.delivery_window === l.delivery_window &&
               (!b.preferred_origin_hub || String(b.preferred_origin_hub) === String(l.hub._id)) &&
               b.bid_price_bdt >= info.suggested,
           )
-          .map((b) => b.buyer?.name + ' · ' + Math.min(b.remaining_kg, l.available_kg) + ' kg');
+          .map(
+            (b) =>
+              b.buyer?.name +
+              ' · ' +
+              Math.min(b.remaining_kg, l.available_kg) +
+              ' kg at BDT ' +
+              b.bid_price_bdt +
+              '/kg',
+          );
       return info;
     })
     .sort((a, b) => a.left - b.left);
