@@ -17,22 +17,7 @@ const schema = new mongoose.Schema(
     decision: { type: String, enum: ['Pending', 'Confirmed', 'Disputed'], default: 'Pending' },
     reason: String,
     decidedAt: Date,
-    otpHash: { type: String, select: false },
-    expires: Date,
-    attempts: Number,
-    deliveredAt: Date,
-    complaint: {
-      type: new mongoose.Schema(
-        {
-          description: String,
-          photo: String,
-          recordedAt: Date,
-          latitude: Number,
-          longitude: Number,
-        },
-        { _id: false },
-      ),
-    },
+    ...require('./handoverFields'),
   },
   { timestamps: true },
 );

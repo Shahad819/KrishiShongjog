@@ -124,3 +124,52 @@
   accent-color: #39794d;
   margin: 12px 0;
 }
+.ledger .ledger-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+}
+.ledger .ledger-tools select,
+.ledger select {
+  padding: 10px;
+  background: white;
+  border: 1px solid #aac5b3;
+  border-radius: 8px;
+  max-width: 100%;
+}
+.ledger .ledger-tools input {
+  width: auto;
+  display: inline;
+}
+.ledger .ledger-tools label {
+  flex: none;
+}
+.ledger .handover {
+  border-top: 1px solid #dde9e1;
+  margin-top: 14px;
+  padding-top: 8px;
+}
+.ledger .handover b {
+  font-variant-numeric: tabular-nums;
+}
+.ledger .issue {
+  background: #fff4e7;
+  border-radius: 12px;
+  padding: 12px;
+  margin-top: 12px;
+}
+.ledger .issue img {
+  max-height: 240px;
+  object-fit: contain;
+}
+.ledger .card {
+  box-sizing: border-box;
+}
+.ledger .card h2 {
+  font-size: 21px;
+}
+.ledger .ledger-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 335px), 1fr));
+}

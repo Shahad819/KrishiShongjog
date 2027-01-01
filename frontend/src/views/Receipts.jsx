@@ -22,7 +22,7 @@ function ReceiptQR({ url }) {
   );
 }
 
-function Issue({ sale, save,markets }) {
+function Issue({ sale, save, markets }) {
   const [fee, setFee] = useState(0);
   const [cut, setCut] = useState(0);
   return (
@@ -30,7 +30,13 @@ function Issue({ sale, save,markets }) {
       className="card"
       onSubmit={(e) => {
         e.preventDefault();
-        save('', { source: sale.source, charges: fee, deductions: cut, note: fields(e).note,market:fields(e).market });
+        save('', {
+          source: sale.source,
+          charges: fee,
+          deductions: cut,
+          note: fields(e).note,
+          market: fields(e).market,
+        });
       }}
     >
       <small>
@@ -75,7 +81,17 @@ function Issue({ sale, save,markets }) {
           placeholder="e.g. transport or handling"
         />
       </label>
-      <label>Actual Haat (optional)<select name="market" style={{display:'block',padding:9,width:'100%'}}><option value="">Outside a Haat / unknown</option>{markets.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
+      <label>
+        Actual Haat (optional)
+        <select name="market" style={{ display: 'block', padding: 9, width: '100%' }}>
+          <option value="">Outside a Haat / unknown</option>
+          {markets.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+      </label>
       <button>Issue QR receipt · {money(sale.rate * sale.kg - fee - cut)}</button>
     </form>
   );
@@ -129,10 +145,8 @@ function Evidence({ submit }) {
   );
 }
 function Receipt({ row: r, role, save, origin }) {
-  const [code, set] = useState(null);
   const post = (action, data) => save('/' + r._id + '/' + action, data);
-  const c = r.complaint;
-  const hub = ['ADMIN', 'HUB_MANAGER'].includes(role);
+
   return (
     <article className="card">
       <small>
@@ -144,7 +158,9 @@ function Receipt({ row: r, role, save, origin }) {
           <p>
             {r.farmer.name} → {r.buyer.name}
           </p>
-          <small>{r.listingId} {r.marketName}</small>
+          <small>
+            {r.listingId} {r.marketName}
+          </small>
           <p>
             {r.kg} kg × {money(r.rate)}/kg
           </p>
@@ -191,21 +207,60 @@ function Receipt({ row: r, role, save, origin }) {
           </details>
         </>
       )}
-      <h3>Delivery · {c ? 'Disputed' : r.deliveredAt ? 'Confirmed' : 'Awaiting handover'}</h3>
-      {r.deliveredAt && <p>Received {time(r.deliveredAt)}</p>}
-      {hub && !r.deliveredAt && !c && (
+      {role !== 'FARMER' && <Handover r={r} role={role} save={save} />}
+    </article>
+  );
+}
+function Handover({ r, role, save, retail = false }) {
+  const hub = ['ADMIN', 'HUB_MANAGER'].includes(role);
+  const [code, set] = useState(null);
+  const [now, tick] = useState(Date.now());
+  const c = r.complaint;
+  const received = r.deliveredAt || r.delivery_confirmed_at;
+  const open = c && !c.resolvedAt;
+  const eligible =
+    !retail ||
+    (r.settlement_status === 'HELD' && ['PAID', 'PARTIALLY_REFUNDED'].includes(r.payment_status));
+  const post = (action, body) => save((retail ? '/retail/' : '/') + r._id + '/' + action, body);
+  useEffect(() => {
+    if (!r.expires || received || open) return;
+    tick(Date.now());
+    const timer = setInterval(() => tick(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [r.expires, received, open]);
+  const seconds = Math.max(0, Math.ceil((new Date(r.expires) - now) / 1000));
+  return (
+    <div className="handover">
+      <h3>
+        Delivery ·{' '}
+        {open ? 'Disputed' : received ? 'Confirmed' : eligible ? 'Awaiting handover' : 'Unavailable'}
+      </h3>
+      {received && <p>Received {time(received)}</p>}
+      {eligible && !received && !open && (
         <>
-          <button onClick={async () => set(await post('code', {}))}>Generate delivery OTP</button>
-          {code && (
+          {hub && (
+            <button onClick={async () => set(await post('code', {}))}>
+              {r.expires ? 'Replace delivery OTP' : 'Generate delivery OTP'}
+            </button>
+          )}
+          {r.expires && (
             <p role="status">
-              Give the buyer <b>{code.code}</b> at handover. Valid until {time(code.expires)}.
+              {r.attempts >= 5 || !seconds ? (
+                'Code expired or blocked. Request a new code from the hub.'
+              ) : (
+                <>
+                  {hub && code?.expires === r.expires && (
+                    <span>
+                      Give the buyer <b>{code.code}</b> at handover.{' '}
+                    </span>
+                  )}
+                  {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')} left · {5 - r.attempts}{' '}
+                  attempts
+                </>
+              )}
             </p>
           )}
-        </>
-      )}
-      {role === 'BUYER' && !c && (
-        <>
-          {!r.deliveredAt && (
+          {role === 'BUYER' && (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -219,29 +274,60 @@ function Receipt({ row: r, role, save, origin }) {
                   inputMode="numeric"
                   required
                   pattern="[0-9]{6}"
+                  maxLength={6}
                   autoComplete="one-time-code"
                 />
               </label>
               <button>Confirm delivery</button>
             </form>
           )}
-          <Evidence submit={(data) => post('dispute', data)} />
         </>
       )}
+      {role === 'BUYER' && !c && eligible && <Evidence submit={(data) => post('dispute', data)} />}
       {c && (
-        <div>
+        <div className="issue">
+          <strong>{open ? 'Open dispute' : 'Dispute resolved'}</strong>
           <p>{c.description}</p>
           <small>
             {time(c.recordedAt)} {c.latitude != null && ' · ' + c.latitude + ', ' + c.longitude}
           </small>
           {c.photo && <img src={c.photo} alt="Delivery evidence" style={{ maxWidth: '100%' }} />}
+          {open && hub && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                post('resolve', fields(e));
+              }}
+            >
+              <label>
+                Review outcome
+                <textarea required name="resolution" minLength={3} maxLength={800} />
+              </label>
+              <button>Resolve dispute</button>
+            </form>
+          )}
+          {!open && (
+            <>
+              <p>{c.resolution}</p>
+              <small>
+                {c.reviewer} · {time(c.resolvedAt)}
+              </small>
+            </>
+          )}
         </div>
       )}
-    </article>
+    </div>
   );
 }
 
 function Freshness({ rows }) {
+  const [filter, choose] = useState('All');
+  const [hub, setHub] = useState('');
+  const visible = rows.filter(
+    (r) =>
+      (!hub || r.hub === hub) &&
+      (filter === 'All' || (filter === 'Locked' ? r.locked : r.status === filter)),
+  );
   const alerts = rows.filter((r) => ['Watch', 'Urgent', 'Reinspect'].includes(r.status)).length;
   return (
     <>
@@ -252,8 +338,29 @@ function Freshness({ rows }) {
         Harvest age is an estimate. Inspect the produce before resale. Suggestions never change agreed
         prices.
       </p>
+      <div className="ledger-tools">
+        <label>
+          Hub{' '}
+          <select value={hub} onChange={(e) => setHub(e.target.value)}>
+            <option value="">All hubs</option>
+            {[...new Set(rows.map((r) => r.hub))].map((h) => (
+              <option key={h}>{h}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Show{' '}
+          <select value={filter} onChange={(e) => choose(e.target.value)}>
+            {['All', 'Watch', 'Urgent', 'Reinspect', 'Locked', 'Upcoming', 'Fresh'].map((k) => (
+              <option key={k}>{k}</option>
+            ))}
+          </select>
+        </label>
+        <span>{visible.length} lots</span>
+      </div>
+      {!visible.length && <p>No matching stock.</p>}
       <div className="ledger-grid">
-        {rows.map((r) => (
+        {visible.map((r) => (
           <article className="card" key={r.listingId}>
             <small>
               {r.hub} · {r.listingId}
@@ -265,15 +372,26 @@ function Freshness({ rows }) {
             <p>
               {r.age < 0
                 ? 'Harvest in ' + -r.age + ' days'
-                : r.age + ' days since harvest · ' + r.days + ' day review window'}
+                : r.age +
+                  (r.age === 1 ? ' day' : ' days') +
+                  ' since harvest · ' +
+                  r.days +
+                  ' day review window'}
             </p>
+            <small>
+              {r.age >= 0 &&
+                (r.left > 0
+                  ? r.left + (r.left === 1 ? ' day' : ' days') + ' until review'
+                  : 'Review due')}{' '}
+              · Grade {r.grade}
+            </small>
             <progress value={Math.max(0, r.age)} max={r.days} />
             <p>
               {money(r.rate)}/kg · Hub review {r.review}
             </p>
             {r.status === 'Reinspect' && <b>Hold for a quality check before sale.</b>}
             {r.locked ? (
-              <p>Price locked. Keep the agreed price and prioritize dispatch.</p>
+              <p>Price locked. Keep the agreed price and prioritize dispatch. {r.lockReason}</p>
             ) : r.review !== 'Approved' ? (
               <Link to="/batches">Check hub approval</Link>
             ) : (
@@ -309,11 +427,11 @@ export default function Receipts({ fresh = false }) {
   useEffect(() => {
     if (!user?.token) return;
     load();
-    if (fresh) {
+    if (fresh || !id || user?.role === 'BUYER') {
       const timer = setInterval(load, 30000);
       return () => clearInterval(timer);
     }
-  }, [load, user?.token, fresh]);
+  }, [load, user?.token, fresh, id, user?.role]);
   async function save(path, body) {
     warn('');
     try {
@@ -322,12 +440,25 @@ export default function Receipts({ fresh = false }) {
       return response.data;
     } catch (e) {
       warn(e.response?.data?.message || 'Could not save.');
+      await load();
     }
   }
   if (!user?.token) return <Navigate replace to={'/login?receipt=' + (id || '')} />;
   const rows = data?.rows?.filter((r) => !id || r._id === id);
   return (
     <section className="ledger" key={String(fresh)}>
+      <Link
+        to={
+          {
+            ADMIN: '/admin-dashboard',
+            HUB_MANAGER: '/hub-dashboard',
+            FARMER: '/farmer-dashboard',
+            BUYER: '/buyer-dashboard',
+          }[user.role]
+        }
+      >
+        ← Dashboard
+      </Link>
       <header>
         <div>
           <small>SHASHYASETU BD · {user.name}</small>
@@ -348,6 +479,32 @@ export default function Receipts({ fresh = false }) {
       {fresh && Array.isArray(data) && <Freshness rows={data} />}
       {!fresh && rows && (
         <>
+          {!id && data.retail?.length > 0 && (
+            <>
+              <h2>Retail deliveries</h2>
+              <div className="ledger-grid">
+                {data.retail.map((r) => (
+                  <article className="card" key={r._id}>
+                    <small>
+                      {r.order_id} · {time(r.createdAt)}
+                    </small>
+                    <h3>
+                      {r.buyer?.name} · {r.delivery_type === 'HUB_PICKUP' ? 'Hub pickup' : 'Home delivery'}
+                    </h3>
+                    {r.items.map((item) => (
+                      <p key={item.listing_id}>
+                        {item.crop_name} · {item.quantity_kg} kg · {item.hub_name}
+                      </p>
+                    ))}
+                    <small>
+                      {r.payment_status} · {r.settlement_status}
+                    </small>
+                    <Handover role={user.role} r={r} save={save} retail />
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
           {id ? (
             <Link to="/receipts">All receipts</Link>
           ) : (
